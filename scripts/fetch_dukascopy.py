@@ -82,7 +82,7 @@ def decode(raw: bytes, sym: str, day: dt.date) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--symbols", default="XAUUSD,GBPUSD,EURUSD")
+    ap.add_argument("--symbols", default="XAUUSD,GBPUSD")
     ap.add_argument("--days", type=int, default=366, help="how many days back from yesterday")
     ap.add_argument("--workers", type=int, default=2)
     a = ap.parse_args()

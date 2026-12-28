@@ -31,7 +31,9 @@ type ScanRow = { symbol: string; instrument?: Instrument; name?: string; price?:
 type Settings = { strategy?: StrategyId; lossStop?: number; session: string; or: number; stop: StopRule; atrk: number; target: number; dir: Direction; account: number; risk: number; date: string };
 
 const DEFAULT_WATCH = PRESETS.map((p) => p.symbol);
-const DEFAULT_SYMBOL = ["EURUSD=X"];
+const DEFAULT_SYMBOL = ["GC=F"];
+/** Pairs the user dropped: hidden even if an old browser setting still lists them. */
+const REMOVED = new Set(["EURUSD=X"]);
 const DEFAULTS: Settings = { session: "", or: 15, stop: "or-mid", atrk: 1.5, target: 2, dir: "both", account: 5000, risk: 50, date: "" };
 const REFRESH_MS = 10_000;
 // Every time on the page is shown in Indian Standard Time.
@@ -96,10 +98,14 @@ const inputCls = "rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 te
 /* ---------------------------------------------------------------- dashboard */
 
 export default function Dashboard() {
-  const [watch, setWatch] = useStored<string[]>("tw.watchlist", DEFAULT_WATCH);
+  const [watchStored, setWatch] = useStored<string[]>("tw.watchlist", DEFAULT_WATCH);
+  const watch = useMemo(() => {
+    const kept = watchStored.filter((s) => !REMOVED.has(s));
+    return kept.length ? kept : DEFAULT_WATCH;
+  }, [watchStored]);
   const [settings, setSettings] = useStored<Settings>("tw.settings", DEFAULTS);
   const [symbol, setSymbol] = useStored<string[]>("tw.symbol", DEFAULT_SYMBOL);
-  const sym = symbol[0] || "EURUSD=X";
+  const sym = symbol[0] && !REMOVED.has(symbol[0]) ? symbol[0] : DEFAULT_SYMBOL[0];
   const strategy: StrategyId = settings.strategy === "ict5m" ? "ict5m" : "smc";
   const ict = strategy === "ict5m";
   const lossStop = settings.lossStop ?? 3; // stop trading for the day after N losing trades (0 = off)
@@ -245,6 +251,10 @@ export default function Dashboard() {
     const s = cleanSymbol(addText);
     if (!s) {
       setAddErr("Not a symbol. Try TSLA, AAPL, USDJPY, XAUUSD…");
+      return;
+    }
+    if (REMOVED.has(s)) {
+      setAddErr("EUR/USD was removed from this app.");
       return;
     }
     setAddErr(null);

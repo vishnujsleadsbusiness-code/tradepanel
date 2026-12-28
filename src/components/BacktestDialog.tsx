@@ -71,12 +71,14 @@ export default function BacktestDialog({
   const hist = history[symbol === "GC=F" ? "XAUUSD" : symbol.replace("=X", "")] ?? null;
   const limitFor = (s: (typeof STRATEGIES)[number]) => {
     const yahoo = addDays(today, -s.days);
-    return hist && hist.from < yahoo ? hist.from : yahoo;
+    // Each run reads 30 days before From (structure warm-up), so the store must start 30 days earlier.
+    const fromStore = hist ? addDays(hist.from, 30) : null;
+    return fromStore && fromStore < yahoo ? fromStore : yahoo;
   };
   const minDate = limitFor(strat);
   const limitText = (s: (typeof STRATEGIES)[number]) =>
     hist
-      ? `Downloaded 1-minute history starts on ${fmtDay(hist.from)}`
+      ? `Backtests can start from ${fmtDay(addDays(hist.from, 30))}: the downloaded 1-minute history starts on ${fmtDay(hist.from)} and each run needs 30 days before From`
       : s.id === "smc"
         ? "SMC enters on 1-minute candles, which only go back about 30 days (run scripts/fetch_dukascopy.py for more)"
         : "ICT 5M runs on 5-minute candles, which only go back 60 days (run scripts/fetch_dukascopy.py for more)";
@@ -249,6 +251,7 @@ export default function BacktestDialog({
                     [365, "1 year"],
                   ] as [number, string][])
                 : []),
+              ...(minDate <= "2025-01-01" ? ([[Math.round((Date.parse(today) - Date.parse("2025-01-01")) / 86400000), "Since Jan 2025"]] as [number, string][]) : []),
             ].map(([n, l]) => (
               <button key={l as string} onClick={() => preset(n as number)} className="rounded-full border border-slate-700 px-2.5 py-0.5 hover:bg-slate-800 hover:text-slate-200">
                 {l}

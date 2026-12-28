@@ -17,9 +17,10 @@
 //     SELL: a close above a swing high made after the sell CHoCH), the order is cancelled.
 //  8) Sessions: the sweep, the CHoCH and the fill must all happen inside one session (sessions.ts).
 //     At most one trade per session: one London, one New York, so two a day.
+//     A London win (target hit) ends the day: no New York trade. A London loss leaves New York open.
 //     An unfilled order is cancelled when its session ends.
 import { DailyStop } from "./dailystop";
-import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
+import { nyAfterLondon, sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
 import { sizeIt } from "./strategy";
 import type { Bar, Instrument, Params, Plan } from "./types";
 import { dailyStopMessage, type DailyStopInfo, type SetupState, type SmcSetup, type SmcTrade, type Sweep, type TradeStatus } from "./smcsetup";
@@ -36,7 +37,7 @@ type Watch = { side: "long" | "short"; sweep: Sweep; idx: number; ref: { price: 
 /** A CHoCH that happened; its FVG may still be forming. */
 type Shift = { w: Watch; c: number; e: number };
 
-export type IctSim = { trades: SmcTrade[]; watch: Watch[]; lastMss?: { side: "long" | "short"; price: number; t: number }; lockedDays: string[]; daily: DailyStopInfo; used: string[] };
+export type IctSim = { trades: SmcTrade[]; watch: Watch[]; lastMss?: { side: "long" | "short"; price: number; t: number }; lockedDays: string[]; daily: DailyStopInfo; used: string[]; dayDone: string[] };
 
 /** rr: the reward-to-risk of the single target (live 1:3; the backtest can pick 1:1 to 1:5). */
 export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = 3, rr = RR): IctSim {
@@ -54,6 +55,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
   const shift: { long: Shift | null; short: Shift | null } = { long: null, short: null };
   let lastMss: IctSim["lastMss"];
   const used = new Set<string>(); // one filled trade per session
+  const dayDone = new Set<string>(); // New York sessions skipped because London hit its target
 
   const finish = (t: SmcTrade, status: TradeStatus, at: number, price?: number, note?: string) => {
     t.status = status;
@@ -62,6 +64,12 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
     if (note) t.note = note;
     t.resultR = status === "stopped" ? -1 : status === "target" ? rr : undefined;
     open = null;
+    // A London win ends the day: that day's New York session takes no trade.
+    const ny = status === "target" ? nyAfterLondon(t.session) : null;
+    if (ny && !used.has(ny)) {
+      used.add(ny);
+      dayDone.add(ny);
+    }
     if (t.resultR !== undefined) daily.record(at, t.resultR);
   };
   /** Last confirmed swing before index `before`. */
@@ -240,6 +248,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
     lastMss,
     lockedDays: [...daily.locked],
     used: [...used],
+    dayDone: [...dayDone],
     daily: { max: daily.max, run: daily.runOn(lastT), locked: daily.isLocked(lastT) },
   };
 }
@@ -261,7 +270,10 @@ export function ictSetup(bars: Bar[], step: number, lastPrice: number, p: Params
 
   if (!live && sim.daily.locked) return { ...base, trend, lastBreak, message: dailyStopMessage(sim.daily.max) };
   const slotNow = sessionSlot(now);
-  if (!live && slotNow && sim.used.includes(slotNow.key)) return { ...base, trend, lastBreak, badge: `${slotNow.name} done`, message: sessionDoneMessage(now)! };
+  if (!live && slotNow && sim.used.includes(slotNow.key)) {
+    const won = sim.dayDone.includes(slotNow.key);
+    return { ...base, trend, lastBreak, badge: won ? "London won · day done" : `${slotNow.name} done`, message: sessionDoneMessage(now, won)! };
+  }
   if (!live && w) {
     const long = w.side === "long";
     return {

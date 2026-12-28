@@ -1,5 +1,7 @@
 // Trading sessions. Both strategies trade only inside a session, at most one trade per session:
 // one in London, one in New York, so at most two a day.
+// If the London trade hits its target, the day is done: no New York trade that day.
+// A London loss (or no London trade) leaves the New York session open.
 //
 //  London    08:00 London time until New York opens (the overlap belongs to New York)
 //  New York  08:00 – 17:00 New York time
@@ -42,9 +44,13 @@ export function sessionHours(t: number, tz: string, city: string): string {
   return `London ${hm(lonOpen)}–${hm(nyOpen)} · New York ${hm(nyOpen)}–${hm(nyClose)} ${city}`;
 }
 
-/** Live text when the current session already had its trade. */
-export function sessionDoneMessage(now: number): string | null {
+/** The New York session of the same day as a London session key ("London 2026-12-22" -> "New York 2026-12-22"). */
+export const nyAfterLondon = (key?: string): string | null => (key?.startsWith("London ") ? `New York ${key.slice(7)}` : null);
+
+/** Live text when the current session already had its trade (or London won and closed the day). */
+export function sessionDoneMessage(now: number, londonWon = false): string | null {
   const s = sessionSlot(now);
   if (!s) return null;
+  if (londonWon && s.name === "New York") return "London hit its target today, so there is no New York trade (a London win ends the day). Next chance: London tomorrow.";
   return `The ${s.name} trade is already taken (one trade per session). Next chance: ${s.name === "London" ? "the New York session" : "London tomorrow"}.`;
 }

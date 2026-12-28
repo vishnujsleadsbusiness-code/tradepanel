@@ -8,7 +8,6 @@ export const SESSIONS: Record<string, Session> = {
 };
 
 export const PRESETS: Instrument[] = [
-  { symbol: "EURUSD=X", label: "EUR/USD", kind: "fx", decimals: 5, pip: 0.0001, defaultSession: "london", stream: "EURUSD" },
   { symbol: "GBPUSD=X", label: "GBP/USD", kind: "fx", decimals: 5, pip: 0.0001, defaultSession: "london", stream: "GBPUSD" },
   { symbol: "GC=F", label: "Gold (XAU/USD)", kind: "metal", decimals: 2, defaultSession: "newyork", stream: "XAUUSD" },
 ];
