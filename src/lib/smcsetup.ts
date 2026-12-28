@@ -33,6 +33,7 @@ export type SmcTrade = {
   sweep?: Sweep; // ICT 5M: the liquidity taken before the shift
   mss?: { price: number; t: number }; // ICT 5M: the swing that was broken; SMC: the 1M swing of the CHoCH
   confirm?: string; // SMC: "1M CHoCH" or "1M IFVG"
+  session?: string; // the session the whole trade happened in, e.g. "London 2026-12-22"
   htfZone?: HtfZone; // SMC: the 15M zone whose retest started the trade
 };
 

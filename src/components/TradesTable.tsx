@@ -1,12 +1,15 @@
 "use client";
 
 // Shared pieces for lists of SMC trades: summary stats and the entries table.
+import { useState } from "react";
 import { fmtDateTime, fmtMoney, fmtNum, fmtP, fmtTime } from "@/lib/format";
+import type { MiniChart } from "@/lib/tradechart";
+import { TradeSvg, TradeViewer } from "./TradeSnapshot";
 import type { SmcTrade } from "@/lib/smcsetup";
 import type { Instrument } from "@/lib/types";
 import { local } from "@/lib/tz";
 
-export type TradeRow = SmcTrade & { units: number; lots: number | null; maxLoss: number };
+export type TradeRow = SmcTrade & { units: number; lots: number | null; maxLoss: number; chart?: MiniChart };
 
 export const ROW_STATUS: Record<SmcTrade["status"], { text: string; cls: string }> = {
   pending: { text: "pending", cls: "text-amber-300" },
@@ -97,15 +100,19 @@ export function TradeSummary({ rows, extended = false }: { rows: TradeRow[]; ext
 }
 
 /** The entries table. With `day`, rows on that day show only the time; otherwise date and time. */
-export function TradesTable({ rows, d, tz, inst, day, maxH = "max-h-[520px]" }: { rows: TradeRow[]; d: number; tz: string; inst?: Instrument; day?: string; maxH?: string }) {
+export function TradesTable({ rows, d, tz, inst, day, maxH = "max-h-[520px]", sym }: { rows: TradeRow[]; d: number; tz: string; inst?: Instrument; day?: string; maxH?: string; sym?: string }) {
+  const [view, setView] = useState<number | null>(null);
+  const charts = rows.some((t) => t.chart);
   const unit = inst?.kind === "fx" ? "lots" : inst?.kind === "stock" ? "sh" : "oz";
   const when = (t?: number) => (!t ? "—" : day && local(t, tz).date === day ? fmtTime(t, tz) : fmtDateTime(t, tz));
   return (
     <div className={`${maxH} overflow-auto rounded-lg border border-slate-800`}>
+      {view !== null && rows[view] && <TradeViewer rows={rows} index={view} onIndex={setView} onClose={() => setView(null)} d={d} tz={tz} sym={sym ?? inst?.label ?? ""} />}
       <table className="w-full min-w-[1150px] text-left text-xs whitespace-nowrap">
         <thead className="sticky top-0 z-10 bg-slate-900 text-[11px] tracking-wide text-slate-400 uppercase">
           <tr className="[&>th]:px-2.5 [&>th]:py-2">
             <th>#</th>
+            {charts && <th>Chart</th>}
             <th>Setup time</th>
             <th>Position</th>
             <th>Zone</th>
@@ -130,7 +137,19 @@ export function TradesTable({ rows, d, tz, inst, day, maxH = "max-h-[520px]" }: 
             return (
               <tr key={t.id} className="hover:bg-slate-800/40 [&>td]:px-2.5 [&>td]:py-1.5">
                 <td className="text-slate-500">{rows.length - i}</td>
-                <td className="text-slate-300">{when(t.created)}</td>
+                {charts && (
+                  <td className="!py-1">
+                    {t.chart && (
+                      <button onClick={() => setView(i)} title="Open full screen" className="block overflow-hidden rounded border border-slate-700 hover:border-sky-400 hover:ring-1 hover:ring-sky-400">
+                        <TradeSvg t={t} chart={t.chart} d={d} tz={tz} w={128} h={52} />
+                      </button>
+                    )}
+                  </td>
+                )}
+                <td className="text-slate-300">
+                  {when(t.created)}
+                  {t.session && <span className={`ml-1.5 rounded px-1 py-px font-sans text-[9px] font-semibold ${t.session.startsWith("London") ? "bg-sky-500/15 text-sky-300" : "bg-amber-500/15 text-amber-300"}`}>{t.session.startsWith("London") ? "LDN" : "NY"}</span>}
+                </td>
                 <td>
                   <span className={`rounded px-1.5 py-0.5 font-sans text-[11px] font-semibold ${t.side === "long" ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}`}>
                     {t.side === "long" ? "BUY" : "SELL"}

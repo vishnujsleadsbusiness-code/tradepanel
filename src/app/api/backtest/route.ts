@@ -3,6 +3,7 @@ import { loadChartBars, loadMtfBars } from "@/lib/chartbars";
 import { errorJson, parseRequest } from "@/lib/params";
 import { simulateSmcMtf } from "@/lib/smcmtf";
 import { zonedToUtc } from "@/lib/tz";
+import { tradeWindow } from "@/lib/tradechart";
 import { simulateIct } from "@/lib/ict5m";
 import { parseLossStop } from "@/lib/dailystop";
 import { sizeIt } from "@/lib/strategy";
@@ -27,15 +28,15 @@ export async function GET(req: NextRequest) {
     // Simulate over the whole history (so structure is warmed up), then keep setups made in the window.
     // ICT runs on 5-minute candles (Yahoo: 60 days); SMC enters on 1-minute candles (Yahoo: about 30 days).
     const lossStop = parseLossStop(sp.get("lossstop"));
-    let sim, bars, tfLabel, source, note;
+    let sim, bars, tfLabel, source, note, step;
     if (strategy === "ict5m") {
       const cb = await loadChartBars(symbol, inst, "5m", "60d");
       sim = simulateIct(cb.bars, inst, cb.tf.sec, lossStop);
-      [bars, tfLabel, source, note] = [cb.bars, cb.tf.label, cb.source, cb.note];
+      [bars, tfLabel, source, note, step] = [cb.bars, cb.tf.label, cb.source, cb.note, cb.tf.sec];
     } else {
       const m = await loadMtfBars(symbol, inst, zonedToUtc(from, 0, tz) - 86400, "60d");
       sim = simulateSmcMtf(m.b4, m.b15, m.b1, inst, lossStop);
-      [bars, tfLabel, source, note] = [m.b1, "4H · 15M · 1M", m.source, m.note];
+      [bars, tfLabel, source, note, step] = [m.b1, "4H · 15M · 1M", m.source, m.note, 60];
     }
     if (!bars.length) return errorJson("No candles for this symbol.", 404);
     const trades = sim.trades
@@ -45,7 +46,8 @@ export async function GET(req: NextRequest) {
       })
       .map((t) => {
         const s = sizeIt({ side: t.side, entry: t.entry, entryTime: 0, entrySlot: 0, stop: t.stop, stopRule: "", target: t.tp1, targetR: t.tp1R, risk: t.risk, rewardRisk: t.tp1R, warnings: [] }, params, inst);
-        return { ...t, units: s.units, lots: s.lots ?? null, maxLoss: s.maxLoss };
+        // Chart snapshot: entry-timeframe candles around the trade (1M for SMC, 5M for ICT).
+        return { ...t, units: s.units, lots: s.lots ?? null, maxLoss: s.maxLoss, chart: tradeWindow(bars, step, t, inst.decimals) };
       });
     const first = bars[0].t, last = bars[bars.length - 1].t;
     return Response.json(

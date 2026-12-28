@@ -1,34 +1,50 @@
-// Trading sessions. Both strategies only take trades while London or New York is open.
+// Trading sessions. Both strategies trade only inside a session, at most one trade per session:
+// one in London, one in New York, so at most two a day.
+//
+//  London    08:00 London time until New York opens (the overlap belongs to New York)
+//  New York  08:00 – 17:00 New York time
+//
 // Hours are each city's own local time, so summer-time changes are handled automatically.
+// Winter in IST: London 13:30–18:30, New York 18:30–03:30.
 import { local } from "./tz";
 
-export type Session = { name: string; tz: string; start: number; end: number }; // minutes of the local day
+const LON = "Europe/London";
+const NY = "America/New_York";
+const OPEN = 8 * 60;
+const NY_CLOSE = 17 * 60;
 
-export const SESSIONS: Session[] = [
-  { name: "London", tz: "Europe/London", start: 8 * 60, end: 17 * 60 },
-  { name: "New York", tz: "America/New_York", start: 8 * 60, end: 17 * 60 },
-];
+export type SessionName = "London" | "New York";
+/** The session at a time; `key` names that one session (name + its local date), e.g. "London 2026-12-22". */
+export type SessionSlot = { name: SessionName; key: string };
 
-/** The session open at unix time t (London first when they overlap), or null. Weekends are closed. */
-export function sessionAt(t: number): string | null {
-  for (const s of SESSIONS) {
-    const l = local(t, s.tz);
-    if (l.weekday === "Sat" || l.weekday === "Sun") continue;
-    if (l.minutes >= s.start && l.minutes < s.end) return s.name;
-  }
+const weekday = (w: string) => w !== "Sat" && w !== "Sun";
+
+export function sessionSlot(t: number): SessionSlot | null {
+  const ny = local(t, NY);
+  if (weekday(ny.weekday) && ny.minutes >= OPEN && ny.minutes < NY_CLOSE) return { name: "New York", key: `New York ${ny.date}` };
+  const lon = local(t, LON);
+  // London has opened and New York has not yet (same calendar day in New York, before 08:00).
+  if (weekday(lon.weekday) && lon.minutes >= OPEN && lon.date === ny.date && ny.minutes < OPEN) return { name: "London", key: `London ${lon.date}` };
   return null;
 }
 
-export const inSession = (t: number) => sessionAt(t) !== null;
+export const sessionAt = (t: number): SessionName | null => sessionSlot(t)?.name ?? null;
+export const inSession = (t: number) => sessionSlot(t) !== null;
 
-/** Human text, e.g. "London 13:30–22:30 · New York 18:30–03:30 IST" for the date of t. */
+/** Human text for the date of t, e.g. "London 13:30–18:30 · New York 18:30–03:30 IST". */
 export function sessionHours(t: number, tz: string, city: string): string {
-  const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const parts = SESSIONS.map((s) => {
-    // Offset between the session city and the display zone at time t, in minutes.
-    const off = local(t, tz).minutes - local(t, s.tz).minutes;
-    const norm = (m: number) => ((m % 1440) + 1440) % 1440;
-    return `${s.name} ${hm(norm(s.start + off))}–${hm(norm(s.end + off))}`;
-  });
-  return `${parts.join(" · ")} ${city}`;
+  const hm = (m: number) => {
+    const x = ((m % 1440) + 1440) % 1440;
+    return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
+  };
+  const off = (zone: string) => local(t, tz).minutes - local(t, zone).minutes; // display minus session city
+  const lonOpen = OPEN + off(LON), nyOpen = OPEN + off(NY), nyClose = NY_CLOSE + off(NY);
+  return `London ${hm(lonOpen)}–${hm(nyOpen)} · New York ${hm(nyOpen)}–${hm(nyClose)} ${city}`;
+}
+
+/** Live text when the current session already had its trade. */
+export function sessionDoneMessage(now: number): string | null {
+  const s = sessionSlot(now);
+  if (!s) return null;
+  return `The ${s.name} trade is already taken (one trade per session). Next chance: ${s.name === "London" ? "the New York session" : "London tomorrow"}.`;
 }

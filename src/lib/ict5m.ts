@@ -9,10 +9,11 @@
 //  4) ENTRY  limit at the zone edge (top of a bullish FVG/OB, bottom of a bearish one), first touch.
 //  5) EXIT   stop just beyond the order block; one target at 1:3. No partials, no breakeven.
 //  6) Unfilled orders expire after 24 candles (2 h). One trade at a time.
-//  7) Sessions: the shift must happen, and the order must fill, while London or New York is open.
-//     An unfilled order is cancelled when both sessions are closed.
+//  7) Sessions: the sweep, the shift and the fill must all happen inside one session (sessions.ts).
+//     At most one trade per session: one London, one New York, so two a day.
+//     An unfilled order is cancelled when its session ends.
 import { DailyStop } from "./dailystop";
-import { inSession, sessionAt, sessionHours } from "./sessions";
+import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
 import { sizeIt } from "./strategy";
 import { local } from "./tz";
 import type { Bar, Instrument, Params, Plan } from "./types";
@@ -26,9 +27,9 @@ const EXPIRE_BARS = 24;
 const round = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 
 type Level = { price: number; label: string; t: number; high: boolean; used: boolean };
-type Watch = { side: "long" | "short"; sweep: Sweep; idx: number; ref: { price: number; idx: number } };
+type Watch = { side: "long" | "short"; sweep: Sweep; idx: number; ref: { price: number; idx: number }; key: string };
 
-export type IctSim = { trades: SmcTrade[]; watch: Watch[]; lastMss?: { side: "long" | "short"; price: number; t: number }; lockedDays: string[]; daily: DailyStopInfo };
+export type IctSim = { trades: SmcTrade[]; watch: Watch[]; lastMss?: { side: "long" | "short"; price: number; t: number }; lockedDays: string[]; daily: DailyStopInfo; used: string[] };
 
 export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = 3): IctSim {
   const daily = new DailyStop(lossStop);
@@ -46,6 +47,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
   let asia: { h: Level; l: Level } | null = null;
   const watch: { long: Watch | null; short: Watch | null } = { long: null, short: null };
   let lastMss: IctSim["lastMss"];
+  const used = new Set<string>(); // one filled trade per session
 
   const finish = (t: SmcTrade, status: TradeStatus, at: number, price?: number, note?: string) => {
     t.status = status;
@@ -59,17 +61,19 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
 
   for (let i = 0; i < n; i++) {
     const b = bars[i];
+    const slot = sessionSlot(b.t);
 
     // 1) Manage the open trade (made on an earlier candle).
     if (open) {
       const t: SmcTrade = open;
       const long = t.side === "long";
       if (t.status === "pending") {
-        if (!inSession(b.t)) finish(t, "cancelled", b.t, undefined, "session closed before a fill");
+        if (slot?.key !== t.session) finish(t, "cancelled", b.t, undefined, "session ended before a fill");
         else if (b.t - t.created > EXPIRE_BARS * step) finish(t, "expired", b.t, undefined, "not filled within 2 h");
         else if (long ? b.l <= t.entry : b.h >= t.entry) {
           t.status = "active";
           t.entryTime = b.t;
+          used.add(t.session!);
           if (long ? b.l <= t.stop : b.h >= t.stop) finish(t, "stopped", b.t, t.stop, "filled and stopped in the same candle");
         }
       } else if (t.status === "active") {
@@ -113,16 +117,18 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
     for (const l of [...sweptHigh, ...sweptLow]) l.used = true;
     const hiSweep = sweptHigh.filter((l) => b.c < l.price).sort((x, y) => y.price - x.price)[0];
     const loSweep = sweptLow.filter((l) => b.c > l.price).sort((x, y) => x.price - y.price)[0];
-    if (loSweep && lastSwingHigh && lastSwingHigh.idx < i)
-      watch.long = { side: "long", sweep: { label: loSweep.label, price: loSweep.price, t: b.t, extreme: b.l }, idx: i, ref: lastSwingHigh };
-    if (hiSweep && lastSwingLow && lastSwingLow.idx < i)
-      watch.short = { side: "short", sweep: { label: hiSweep.label, price: hiSweep.price, t: b.t, extreme: b.h }, idx: i, ref: lastSwingLow };
+    // A sweep only counts inside a session that has not had its trade yet.
+    const canTrade = slot !== null && !used.has(slot.key);
+    if (canTrade && loSweep && lastSwingHigh && lastSwingHigh.idx < i)
+      watch.long = { side: "long", sweep: { label: loSweep.label, price: loSweep.price, t: b.t, extreme: b.l }, idx: i, ref: lastSwingHigh, key: slot.key };
+    if (canTrade && hiSweep && lastSwingLow && lastSwingLow.idx < i)
+      watch.short = { side: "short", sweep: { label: hiSweep.label, price: hiSweep.price, t: b.t, extreme: b.h }, idx: i, ref: lastSwingLow, key: slot.key };
 
     // 5) Market structure shift after a sweep -> mark FVG / OB -> pending limit order.
     for (const side of ["long", "short"] as const) {
       const w = watch[side];
       if (!w || w.idx === i) continue;
-      if (i - w.idx > MSS_WITHIN) {
+      if (i - w.idx > MSS_WITHIN || slot?.key !== w.key) {
         watch[side] = null;
         continue;
       }
@@ -133,7 +139,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       watch[side] = null;
       lastMss = { side, price: w.ref.price, t: b.t };
       if (open) continue; // one trade at a time
-      if (!inSession(b.t)) continue; // London / New York sessions only
+      if (used.has(w.key)) continue; // this session already had its trade
       if (daily.isLocked(b.t)) continue; // daily stop: no new trades until tomorrow
       // The move: from the most extreme candle after the sweep up to the shift.
       let e = w.idx;
@@ -180,6 +186,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
         strategy: "ict5m",
         sweep: { ...w.sweep, price: round(w.sweep.price, d), extreme: round(w.sweep.extreme, d) },
         mss: { price: round(w.ref.price, d), t: b.t },
+        session: w.key,
       };
       trades.push(t);
       open = t;
@@ -214,6 +221,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
     watch: [watch.long, watch.short].filter((w): w is Watch => !!w),
     lastMss,
     lockedDays: [...daily.locked],
+    used: [...used],
     daily: { max: daily.max, run: daily.runOn(lastT), locked: daily.isLocked(lastT) },
   };
 }
@@ -227,13 +235,15 @@ export function ictSetup(bars: Bar[], step: number, lastPrice: number, p: Params
   base.dailyStop = sim.daily;
   const now = bars[bars.length - 1].t;
   base.htf = { session: sessionAt(now), hours: sessionHours(now, "Asia/Kolkata", "IST") };
-  const closed = base.htf.session ? "" : ` London and New York are closed now (${base.htf.hours}); new trades wait for a session.`;
+  const closed = base.htf.session ? "" : ` No session is open now (${base.htf.hours}); new trades wait for a session.`;
   const trend = sim.lastMss ? (sim.lastMss.side === "long" ? "bullish" : "bearish") : "none";
   const lastBreak = sim.lastMss ? { kind: "MSS", price: sim.lastMss.price, t: sim.lastMss.t } : undefined;
   const live = sim.trades.filter((t) => t.status === "pending" || t.status === "active").pop();
   const w = sim.watch.sort((a, b) => b.idx - a.idx)[0];
 
   if (!live && sim.daily.locked) return { ...base, trend, lastBreak, message: dailyStopMessage(sim.daily.max) };
+  const slotNow = sessionSlot(now);
+  if (!live && slotNow && sim.used.includes(slotNow.key)) return { ...base, trend, lastBreak, badge: `${slotNow.name} done`, message: sessionDoneMessage(now)! };
   if (!live && w) {
     const long = w.side === "long";
     return {

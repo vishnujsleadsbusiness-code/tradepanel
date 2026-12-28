@@ -3,7 +3,7 @@
 //  1) 4H TREND   direction of the last 4H break of structure. Bullish -> BUY trades only, bearish -> SELL only.
 //  2) 15M TREND  must agree with the 4H trend.
 //  3) 15M ZONES  order blocks (born at each 15M break) and fair value gaps in that direction.
-//  4) RETEST     price comes back into a 15M zone (first touch) during the London or New York session.
+//  4) RETEST     price comes back into a 15M zone (first touch) inside the London or New York session.
 //                From here on the 1-minute chart decides.
 //  5) CONFIRM    whichever comes first, within 60 minutes of the retest:
 //                a) 1M CHoCH: a 1M close beyond the last 1M swing (above it for buys). Entry: limit at the
@@ -11,10 +11,12 @@
 //                b) 1M IFVG: a 1M FVG against the trade (made on the way into the zone) is closed through,
 //                   so it flips to support/resistance. Entry: limit at its edge when price retraces into it.
 //  6) EXIT       stop beyond the 1M swing low (buys) / high (sells) of the retest; one target at 1:3.
-//  7) Orders fill only while London or New York is open; an unfilled order is cancelled when the sessions
-//     close, after 60 minutes, or if price runs to the target first. One trade at a time.
+//  7) SESSIONS   the retest, the confirmation and the fill must all happen inside one session (sessions.ts).
+//                At most one trade per session: one London, one New York, so two a day. An unfilled order is
+//                cancelled when its session ends, after 60 minutes, or if price runs to the target first.
+//                One trade at a time.
 import { DailyStop } from "./dailystop";
-import { inSession, sessionAt, sessionHours } from "./sessions";
+import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
 import { sizeIt } from "./strategy";
 import type { Bar, Instrument, Params, Plan } from "./types";
 import { dailyStopMessage, type DailyStopInfo, type SetupState, type SmcSetup, type SmcTrade, type TradeStatus, type ZoneKind } from "./smcsetup";
@@ -37,7 +39,7 @@ type Trend = 1 | -1 | 0;
 type TrendEvt = { at: number; trend: Trend }; // trend known from unix time `at` (the candle's close)
 type Brk = { kind: "BOS" | "CHoCH"; price: number; at: number };
 export type Zone15 = { side: Side; kind: "Order block" | "Fair value gap"; lo: number; hi: number; t: number; at: number; dieAt: number; used: boolean };
-type Watch = { zone: Zone15; idx: number; t: number; extreme: number; exIdx: number };
+type Watch = { zone: Zone15; idx: number; t: number; extreme: number; exIdx: number; key: string };
 type Fvg1 = { dir: 1 | -1; lo: number; hi: number; idx: number };
 
 /** Market structure on one timeframe: trend changes, breaks, and (optionally) the zones they leave. */
@@ -125,6 +127,7 @@ export type MtfSim = {
   lastBreak?: { kind: string; price: number; t: number };
   lockedDays: string[];
   daily: DailyStopInfo;
+  used: string[]; // sessions that already had their trade
 };
 
 export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrument, lossStop = 3): MtfSim {
@@ -143,6 +146,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
   let swH: { price: number; idx: number } | null = null;
   let swL: { price: number; idx: number } | null = null;
   const fvgs: Fvg1[] = [];
+  const used = new Set<string>(); // one filled trade per session
 
   const finish = (t: SmcTrade, status: TradeStatus, at: number, price?: number, note?: string) => {
     t.status = status;
@@ -156,18 +160,19 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
 
   for (let i = 0; i < b1.length; i++) {
     const b = b1[i];
-    const sess = inSession(b.t);
+    const slot = sessionSlot(b.t);
 
     // 1) Manage the open trade (made on an earlier candle).
     if (open) {
       const t: SmcTrade = open;
       const long = t.side === "long";
       if (t.status === "pending") {
-        if (!sess) finish(t, "cancelled", b.t, undefined, "session closed before a fill");
+        if (slot?.key !== t.session) finish(t, "cancelled", b.t, undefined, "session ended before a fill");
         else if (b.t - t.created > EXPIRE_SEC) finish(t, "expired", b.t, undefined, "not filled within 60 min");
         else if (long ? b.l <= t.entry : b.h >= t.entry) {
           t.status = "active";
           t.entryTime = b.t;
+          used.add(t.session!);
           if (long ? b.l <= t.stop : b.h >= t.stop) finish(t, "stopped", b.t, t.stop, "filled and stopped in the same candle");
         } else if (long ? b.h >= t.tp1 : b.l <= t.tp1) finish(t, "cancelled", b.t, undefined, "price reached the target without a fill");
       } else if (t.status === "active") {
@@ -197,7 +202,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
       const w: Watch = watch;
       const long = w.zone.side === "long";
       const dir = long ? 1 : -1;
-      if (b.t >= w.zone.dieAt || i - w.idx > CONFIRM_BARS || !sess || t4 !== dir || t15 !== dir) watch = null;
+      if (b.t >= w.zone.dieAt || i - w.idx > CONFIRM_BARS || slot?.key !== w.key || t4 !== dir || t15 !== dir) watch = null;
       else {
         if (long ? b.l < w.extreme : b.h > w.extreme) {
           w.extreme = long ? b.l : b.h;
@@ -235,7 +240,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
           const minRisk = Math.max(atr * MIN_RISK_ATR, pip * MIN_RISK_PIPS);
           if (Math.abs(entry - stop) < minRisk) stop = entry - dir * minRisk;
           const away = long ? b.c > entry : b.c < entry;
-          if (!open && away && (long ? stop < entry : stop > entry) && !daily.isLocked(b.t)) {
+          if (!open && away && (long ? stop < entry : stop > entry) && !daily.isLocked(b.t) && !used.has(w.key)) {
             const risk = Math.abs(entry - stop);
             const tp = entry + dir * RR * risk;
             const z = w.zone;
@@ -259,6 +264,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
               confirm: made.confirm,
               mss: made.mss !== undefined ? { price: round(made.mss, d), t: b.t } : undefined,
               htfZone: { kind: z.kind, lo: round(z.lo, d), hi: round(z.hi, d), t: z.t, tapT: w.t },
+              session: w.key,
             };
             trades.push(t);
             open = t;
@@ -272,7 +278,8 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
       if (z.used || (z.side === "long" ? b.l > z.hi : b.h < z.lo)) continue;
       z.used = true;
       const dir = z.side === "long" ? 1 : -1;
-      if (!watch && !open && sess && t4 === dir && t15 === dir && !daily.isLocked(b.t)) watch = { zone: z, idx: i, t: b.t, extreme: z.side === "long" ? b.l : b.h, exIdx: i };
+      if (!watch && !open && slot && !used.has(slot.key) && t4 === dir && t15 === dir && !daily.isLocked(b.t))
+        watch = { zone: z, idx: i, t: b.t, extreme: z.side === "long" ? b.l : b.h, exIdx: i, key: slot.key };
     }
 
     // 6) 1M fair value gaps (for IFVG) and 1M swings (for CHoCH), from closed candles.
@@ -295,7 +302,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
     }
   }
   const lastT = b1.length ? b1[b1.length - 1].t : 0;
-  return { trades, watch, armed, t4, t15, lastBreak, lockedDays: [...daily.locked], daily: { max: daily.max, run: daily.runOn(lastT), locked: daily.isLocked(lastT) } };
+  return { trades, watch, armed, t4, t15, lastBreak, lockedDays: [...daily.locked], daily: { max: daily.max, run: daily.runOn(lastT), locked: daily.isLocked(lastT) }, used: [...used] };
 }
 
 const TREND_TXT = (t: Trend) => (t === 1 ? "bullish" : t === -1 ? "bearish" : "none");
@@ -319,6 +326,8 @@ export function smcMtfSetup(b4: Bar[], b15: Bar[], b1: Bar[], lastPrice: number,
   const fmtZ = (z: { kind: string; lo: number; hi: number }) => `15M ${zoneName(z.kind)} ${z.lo.toFixed(d)} – ${z.hi.toFixed(d)}`;
 
   if (!live && sim.daily.locked) return { ...base, badge: "daily stop", message: dailyStopMessage(sim.daily.max) };
+  const slotNow = sessionSlot(now);
+  if (!live && !recent && slotNow && sim.used.includes(slotNow.key)) return { ...base, badge: `${slotNow.name} done`, message: sessionDoneMessage(now)! };
   const t = live ?? (sim.watch ? undefined : recent);
   if (!t) {
     const trendTxt = `4H ${htf.h4} · 15M ${htf.m15}`;
@@ -340,7 +349,7 @@ export function smcMtfSetup(b4: Bar[], b15: Bar[], b1: Bar[], lastPrice: number,
     const long = side === "long";
     const zs = sim.armed.filter((z) => z.side === side).sort((a, b) => Math.abs(lastPrice - (long ? a.hi : a.lo)) - Math.abs(lastPrice - (long ? b.hi : b.lo)));
     const z = zs[0];
-    const when = sess ? "" : ` London and New York are closed now (${htf.hours}); a retest only counts once one opens.`;
+    const when = sess ? "" : ` No session is open now (${htf.hours}); a retest only counts inside a session.`;
     if (!z) return { ...base, side, badge: "waiting for zone", reasons: [trendTxt], message: `4H and 15M are both ${htf.h4}. Waiting for a new 15M ${long ? "bullish" : "bearish"} order block or FVG.${when}` };
     return {
       ...base,

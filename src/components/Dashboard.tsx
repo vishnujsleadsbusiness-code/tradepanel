@@ -678,7 +678,7 @@ const STATE_BADGE: Record<SetupState, { tone: "green" | "red" | "amber" | "blue"
 function SessionRule({ hours }: { hours?: string }) {
   return (
     <li>
-      <b className="text-slate-300">Sessions</b>: trades only while London or New York is open ({hours ?? "London 08:00–17:00 London time · New York 08:00–17:00 New York time"}).
+      <b className="text-slate-300">Sessions</b>: every step, from the setup to the fill, must happen inside one session. At most one trade in London and one in New York (2 a day) ({hours ?? "London 08:00 London time until New York opens · New York 08:00–17:00 New York time"}).
     </li>
   );
 }

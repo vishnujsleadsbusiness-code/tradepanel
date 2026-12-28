@@ -47,7 +47,7 @@ export default function BacktestDialog({
   const [strategy, setStrategyRaw] = useState(defaultStrategy);
   const ict = strategy === "ict5m";
   const strat = STRATEGIES.find((s) => s.id === strategy) ?? STRATEGIES[0];
-  const [from, setFrom] = useState(() => addDays(today, -30));
+  const [from, setFrom] = useState(() => addDays(today, -(STRATEGIES.find((s) => s.id === defaultStrategy) ?? STRATEGIES[0]).days));
   const [to, setTo] = useState(today);
   const [risk, setRisk] = useState(risk0);
   const [lossStop, setLossStop] = useState(lossStop0);
@@ -84,7 +84,7 @@ export default function BacktestDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !document.querySelector("[data-trade-viewer]")) {
         e.stopImmediatePropagation();
         onClose();
       }
@@ -263,7 +263,7 @@ export default function BacktestDialog({
                 </span>
                 <span className="text-[11px] text-slate-500">data: {res.source}</span>
               </div>
-              {res.coverage.from > res.from && (
+              {res.coverage.from > addDays(res.from, 2) && (
                 <p className="mb-3 rounded-md bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
                   Candles start on {fmtDay(res.coverage.from)}; nothing before that is tested (free 1-minute history is about 30 days, 5-minute 60 days).
                 </p>
@@ -308,7 +308,7 @@ export default function BacktestDialog({
                 </button>
               </div>
               {rows.length ? (
-                <TradesTable rows={rows} d={d} tz={tz} inst={res.instrument} maxH="max-h-none" />
+                <TradesTable rows={rows} d={d} tz={tz} inst={res.instrument} maxH="max-h-none" sym={symbols.find((s) => s.symbol === res.symbol)?.label ?? res.symbol} />
               ) : (
                 <p className="text-sm text-slate-500">No entries in this range{filledOnly ? " that were filled" : ""}.</p>
               )}
