@@ -38,7 +38,7 @@ const REFRESH_MS = 10_000;
 const DISPLAY_TZ = "Asia/Kolkata";
 const STRATEGIES: { id: StrategyId; label: string }[] = [
   { id: "smc", label: "SMC 4H → 15M → 1M (OB/FVG · CHoCH/IFVG · 1:3)" },
-  { id: "ict5m", label: "ICT 5M liquidity (sweep · MSS · FVG/OB · 1:3)" },
+  { id: "ict5m", label: "ICT 5M liquidity (sweep · CHoCH · FVG/OB · 1:3)" },
 ];
 
 const labelFor = (sym: string, scan?: ScanRow) => PRESETS.find((p) => p.symbol === sym)?.label ?? scan?.instrument?.label ?? sym;
@@ -325,7 +325,7 @@ export default function Dashboard() {
     if (s.sweep) out.push({ t: s.sweep.t, color: "#a78bfa", text: `sweep ${s.sweep.label.replace("5M swing ", "")}`, position: long ? "belowBar" : "aboveBar", shape: "circle" });
     if (s.htfZone?.tapT) out.push({ t: s.htfZone.tapT, color: "#a78bfa", text: "15M retest", position: long ? "belowBar" : "aboveBar", shape: "circle" });
     if (s.confirm && s.zone) out.push({ t: s.zone.t, color: "#38bdf8", text: s.confirm, position: long ? "aboveBar" : "belowBar", shape: "square" });
-    else if (s.mss) out.push({ t: s.mss.t, color: "#38bdf8", text: "MSS", position: long ? "aboveBar" : "belowBar", shape: "square" });
+    else if (s.mss) out.push({ t: s.mss.t, color: "#38bdf8", text: "CHoCH", position: long ? "aboveBar" : "belowBar", shape: "square" });
     if (!s.entryTime) return out.sort((a, b) => a.t - b.t);
     out.push({ t: s.entryTime, color: long ? "#22c55e" : "#ef4444", text: long ? "BUY" : "SELL", position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown" });
     if (s.tp1Time) out.push({ t: s.tp1Time, color: "#22c55e", text: "TP1", position: long ? "aboveBar" : "belowBar", shape: "circle" });
@@ -449,13 +449,16 @@ export default function Dashboard() {
             {ict ? (
             <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-slate-400">
               <li>
-                <b className="text-slate-300">Sweep</b>: a 5M wick takes an old swing high/low, PDH/PDL or Asia high/low and closes back inside.
+                <b className="text-slate-300">Trend into the setup</b>: BUY only after a fall (lower low + lower high), SELL only after a rally (higher high + higher low). 5M chart only.
               </li>
               <li>
-                <b className="text-slate-300">MSS</b>: within 1 hour, a 5M close beyond the last swing (above it for buys, below for sells).
+                <b className="text-slate-300">Sweep</b>: a 5M wick breaks the support low (BUY) or resistance high (SELL) and the candle closes back inside: a fake break.
               </li>
               <li>
-                <b className="text-slate-300">Entry</b>: limit at the edge of the FVG of that move (or its order block), first touch.
+                <b className="text-slate-300">CHoCH</b>: within 1 hour, a 5M candle <i>closes</i> above the bounce high between the support and the sweep (SELL: below the pullback low). A wick does not count.
+              </li>
+              <li>
+                <b className="text-slate-300">Entry</b>: limit at the edge of the FVG left by the move through the CHoCH (or its order block), when price comes back and touches it. If a CHoCH the other way forms first (BUY: a 5M close below the swing low made after the buy CHoCH), the setup is cancelled.
               </li>
               <li>
                 <b className="text-slate-300">Stop</b> just beyond the order block; <b className="text-slate-300">target 1:3</b>. No partials. Unfilled after 2 h = expired.
@@ -697,7 +700,7 @@ const stratName = (s?: SmcSetup | null) => STRATEGY_LABEL[s?.strategy ?? "smc"];
 
 function SmcEntryCard({ s, err, d, tz, city }: { s?: SmcSetup | null; err?: string | null; d: number; tz: string; city: string }) {
   const long = s?.side === "long";
-  const badge = !s ? null : s.state === "none" ? <Badge tone={s.sweep || s.badge?.startsWith("retest") ? "violet" : s.badge === "daily stop" ? "red" : "gray"}>{s.sweep ? "sweep · waiting MSS" : (s.badge ?? "no setup")}</Badge> : <Badge tone={long ? "green" : "red"}>{long ? "BUY" : "SELL"} · {s.tf}</Badge>;
+  const badge = !s ? null : s.state === "none" ? <Badge tone={s.sweep || s.badge?.startsWith("retest") ? "violet" : s.badge === "daily stop" ? "red" : "gray"}>{s.sweep ? "sweep · waiting CHoCH" : (s.badge ?? "no setup")}</Badge> : <Badge tone={long ? "green" : "red"}>{long ? "BUY" : "SELL"} · {s.tf}</Badge>;
   return (
     <Card title={`Entry signal · ${stratName(s)}`} right={badge}>
       {err ? (

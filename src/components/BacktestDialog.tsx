@@ -10,7 +10,7 @@ type Result = { symbol: string; instrument: Instrument; tf: string; from: string
 
 const STRATEGIES = [
   { id: "smc", label: "SMC 4H → 15M → 1M (OB/FVG · CHoCH/IFVG)", tf: "4H · 15M · 1M", days: 29 },
-  { id: "ict5m", label: "ICT 5M liquidity (sweep · MSS · FVG/OB)", tf: "5 min", days: 59 },
+  { id: "ict5m", label: "ICT 5M liquidity (sweep · CHoCH · FVG/OB)", tf: "5 min", days: 59 },
 ];
 // How far back the free candles go: SMC enters on 1-minute candles (Yahoo keeps ~30 days), ICT on 5-minute (60 days).
 //hirejr

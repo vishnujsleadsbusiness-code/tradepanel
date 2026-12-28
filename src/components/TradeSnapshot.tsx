@@ -131,6 +131,17 @@ export function TradeSvg({ t, chart, d, tz, w, h, big, title, svgRef }: Props) {
       {/* swept level (ICT) */}
       {t.sweep && <line x1={tX(t.sweep.t) - cw * 6} x2={tX(t.created)} y1={Y(t.sweep.price)} y2={Y(t.sweep.price)} stroke={COL.zone} strokeDasharray="4 3" strokeWidth={big ? 1.5 : 1} />}
 
+      {/* CHoCH (ICT 5M / SMC 1M): the level a candle had to close beyond, up to the candle that did */}
+      {t.mss && (
+        <g>
+          <line x1={Math.max(padL, tX(t.sweep?.t ?? t.htfZone?.tapT ?? t.created) - cw * 8)} x2={tX(t.mss.t)} y1={Y(t.mss.price)} y2={Y(t.mss.price)} stroke={COL.zone1} strokeDasharray="6 3" strokeWidth={big ? 1.5 : 1} />
+          {big && (
+            <text x={Math.max(padL, tX(t.sweep?.t ?? t.htfZone?.tapT ?? t.created) - cw * 8)} y={Y(t.mss.price) - 5} fill={COL.zone1} fontSize={11} fontFamily={FONT}>
+              CHoCH {t.mss.price.toFixed(d)}
+            </text>
+          )}
+        </g>
+      )}
       {/* position box: reward (entry -> TP) and risk (entry -> SL) */}
       <g opacity={boxOp}>
         <rect x={x0} y={Math.min(Y(t.entry), Y(t.tp1))} width={x1 - x0} height={Math.abs(Y(t.tp1) - Y(t.entry))} fill={COL.up} opacity={0.18} />
@@ -255,7 +266,7 @@ export function TradeViewer({ rows, index, onIndex, onClose, d, tz, sym }: { row
         {t.exitTime && <span>Exit {t.exitPrice !== undefined ? fmtP(t.exitPrice, d) : "—"} · {fmtTime(t.exitTime, tz)}</span>}
         {t.htfZone && <span className="text-violet-300">▮ 15M {t.htfZone.kind === "Order block" ? "OB" : "FVG"} {fmtP(t.htfZone.lo, d)}–{fmtP(t.htfZone.hi, d)}{t.confirm ? ` → ${t.confirm}` : ""}</span>}
         {t.sweep && <span className="text-violet-300">- - swept {t.sweep.label} {fmtP(t.sweep.price, d)}</span>}
-        <span className="text-sky-300">┆ setup time · ▭ entry zone</span>
+        <span className="text-sky-300">- - CHoCH level · ┆ setup time · ▭ entry zone</span>
       </div>
     </div>,
     document.body,
