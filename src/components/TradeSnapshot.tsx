@@ -177,7 +177,7 @@ export function TradeSvg({ t, chart, d, tz, w, h, big, title, svgRef }: Props) {
 const STATUS_TXT: Record<string, string> = { target: "target 1:3 ✓", stopped: "stop loss ✗", cancelled: "cancelled", expired: "expired", active: "active", pending: "pending", tp2: "TP2 ✓", breakeven: "TP1 then BE", tp1: "TP1 hit" };
 
 export const snapshotTitle = (t: TradeRow, sym: string, tz: string) =>
-  `${sym} · ${t.side === "long" ? "BUY" : "SELL"} · ${fmtDateTime(t.created, tz)} IST · ${STATUS_TXT[t.status] ?? t.status}${t.resultR !== undefined ? ` · ${t.resultR > 0 ? "+" : ""}${t.resultR.toFixed(2)}R` : ""}`;
+  `${sym} · ${t.side === "long" ? "BUY" : "SELL"} · ${fmtDateTime(t.created, tz)} IST · ${t.status === "target" ? `target 1:${t.tp1R} ✓` : (STATUS_TXT[t.status] ?? t.status)}${t.resultR !== undefined ? ` · ${t.resultR > 0 ? "+" : ""}${t.resultR.toFixed(2)}R` : ""}`;
 
 /** Full-screen view of one trade's snapshot, with previous / next and a PNG download. */
 export function TradeViewer({ rows, index, onIndex, onClose, d, tz, sym }: { rows: TradeRow[]; index: number; onIndex: (i: number) => void; onClose: () => void; d: number; tz: string; sym: string }) {

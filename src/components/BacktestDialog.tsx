@@ -6,11 +6,11 @@ import { useEffect, useState } from "react";
 import type { Instrument } from "@/lib/types";
 import { fmtDay, TradeSummary, TradesTable, tradesCsv, type TradeRow } from "./TradesTable";
 
-type Result = { symbol: string; instrument: Instrument; tf: string; from: string; to: string; coverage: { from: string; to: string }; source: string; note: string | null; trades: TradeRow[]; lossStop?: number; lockedDays?: string[] };
+type Result = { symbol: string; instrument: Instrument; tf: string; from: string; to: string; coverage: { from: string; to: string }; source: string; note: string | null; trades: TradeRow[]; lossStop?: number; rr?: number; lockedDays?: string[] };
 
 const STRATEGIES = [
-  { id: "smc", label: "SMC 4H → 15M → 1M (OB/FVG · CHoCH/IFVG · 1:3)", tf: "4H · 15M · 1M", days: 29 },
-  { id: "ict5m", label: "ICT 5M liquidity (sweep · MSS · FVG/OB · 1:3)", tf: "5 min", days: 59 },
+  { id: "smc", label: "SMC 4H → 15M → 1M (OB/FVG · CHoCH/IFVG)", tf: "4H · 15M · 1M", days: 29 },
+  { id: "ict5m", label: "ICT 5M liquidity (sweep · MSS · FVG/OB)", tf: "5 min", days: 59 },
 ];
 // How far back the free candles go: SMC enters on 1-minute candles (Yahoo keeps ~30 days), ICT on 5-minute (60 days).
 
@@ -51,6 +51,7 @@ export default function BacktestDialog({
   const [to, setTo] = useState(today);
   const [risk, setRisk] = useState(risk0);
   const [lossStop, setLossStop] = useState(lossStop0);
+  const [rr, setRr] = useState(3);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
@@ -102,7 +103,7 @@ export default function BacktestDialog({
     setBusy(true);
     setErr(null);
     try {
-      const q = new URLSearchParams({ symbol, strategy, from, to, tz, target: "3", account: String(account), risk: String(risk), lossstop: String(lossStop) });
+      const q = new URLSearchParams({ symbol, strategy, from, to, tz, rr: String(rr), account: String(account), risk: String(risk), lossstop: String(lossStop) });
       const r = await fetch(`/api/backtest?${q}`, { cache: "no-store" });
       const j = await r.json();
       if (!r.ok) {
@@ -189,8 +190,14 @@ export default function BacktestDialog({
               <input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} className={input} />
             </label>
             <label className={field}>
-              Target (fixed)
-              <input value="3R (1:3)" disabled className={`${input} opacity-70`} />
+              Target (R:R)
+              <select value={rr} onChange={(e) => setRr(Number(e.target.value))} className={input} title="One target at this reward-to-risk; the stop stays the same">
+                {[1, 2, 3, 4, 5].map((r) => (
+                  <option key={r} value={r}>
+                    1:{r}{r === 3 ? " (live)" : ""}
+                  </option>
+                ))}
+              </select>
             </label>
             <button
               onClick={start}
@@ -271,6 +278,7 @@ export default function BacktestDialog({
               {res.note && <p className="mb-3 text-[11px] text-slate-500">{res.note}</p>}
               {res.lossStop !== undefined && (
                 <p className="mb-3 text-xs text-slate-400">
+                  Target: <span className="text-slate-200">1:{res.rr ?? 3}</span> ·{" "}
                   {res.lossStop ? (
                     <>
                       Daily stop after {res.lossStop} losses in a day:{" "}
@@ -313,7 +321,7 @@ export default function BacktestDialog({
                 <p className="text-sm text-slate-500">No entries in this range{filledOnly ? " that were filled" : ""}.</p>
               )}
               <p className="mt-2 text-[11px] text-slate-500">
-                A limit fills when a candle touches the entry; entry and stop in the same candle counts as a loss. Result: −1R at the stop, +3R at the target. Entries only in the London and New York sessions. No spread, slippage or commission. Past results do not predict future ones. Times in IST.
+                A limit fills when a candle touches the entry; entry and stop in the same candle counts as a loss. Result: −1R at the stop, +{res.rr ?? 3}R at the target (1:{res.rr ?? 3}). Entries only in the London and New York sessions. No spread, slippage or commission. Past results do not predict future ones. Times in IST.
               </p>
             </div>
           )}

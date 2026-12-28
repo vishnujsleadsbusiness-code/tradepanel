@@ -130,7 +130,8 @@ export type MtfSim = {
   used: string[]; // sessions that already had their trade
 };
 
-export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrument, lossStop = 3): MtfSim {
+/** rr: the reward-to-risk of the single target (live 1:3; the backtest can pick 1:1 to 1:5). */
+export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrument, lossStop = 3, rr = RR): MtfSim {
   const daily = new DailyStop(lossStop);
   const d = inst.decimals;
   const pip = inst.pip ?? 0;
@@ -153,7 +154,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
     t.exitTime = at;
     if (price !== undefined) t.exitPrice = round(price, d);
     if (note) t.note = note;
-    t.resultR = status === "stopped" ? -1 : status === "target" ? RR : undefined;
+    t.resultR = status === "stopped" ? -1 : status === "target" ? rr : undefined;
     open = null;
     if (t.resultR !== undefined) daily.record(at, t.resultR);
   };
@@ -242,7 +243,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
           const away = long ? b.c > entry : b.c < entry;
           if (!open && away && (long ? stop < entry : stop > entry) && !daily.isLocked(b.t) && !used.has(w.key)) {
             const risk = Math.abs(entry - stop);
-            const tp = entry + dir * RR * risk;
+            const tp = entry + dir * rr * risk;
             const z = w.zone;
             const t: SmcTrade = {
               id: `smc:${z.side}:${b.t}`,
@@ -255,9 +256,9 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
               stop: round(stop, d),
               tp1: round(tp, d),
               tp2: round(tp, d),
-              tp1R: RR,
-              tp2R: RR,
-              tp2Label: "1:3",
+              tp1R: rr,
+              tp2R: rr,
+              tp2Label: `1:${rr}`,
               risk: round(risk, d),
               status: "pending",
               strategy: "smc",

@@ -31,7 +31,8 @@ type Watch = { side: "long" | "short"; sweep: Sweep; idx: number; ref: { price: 
 
 export type IctSim = { trades: SmcTrade[]; watch: Watch[]; lastMss?: { side: "long" | "short"; price: number; t: number }; lockedDays: string[]; daily: DailyStopInfo; used: string[] };
 
-export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = 3): IctSim {
+/** rr: the reward-to-risk of the single target (live 1:3; the backtest can pick 1:1 to 1:5). */
+export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = 3, rr = RR): IctSim {
   const daily = new DailyStop(lossStop);
   const d = inst.decimals;
   const n = bars.length;
@@ -54,7 +55,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
     t.exitTime = at;
     if (price !== undefined) t.exitPrice = round(price, d);
     if (note) t.note = note;
-    t.resultR = status === "stopped" ? -1 : status === "target" ? RR : undefined;
+    t.resultR = status === "stopped" ? -1 : status === "target" ? rr : undefined;
     open = null;
     if (t.resultR !== undefined) daily.record(at, t.resultR);
   };
@@ -166,7 +167,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       if (Math.abs(entry - stop) < atr * 0.3) stop = long ? entry - atr * 0.3 : entry + atr * 0.3;
       if (long ? b.c <= entry : b.c >= entry) continue; // already back in the zone
       const risk = Math.abs(entry - stop);
-      const tp = long ? entry + RR * risk : entry - RR * risk;
+      const tp = long ? entry + rr * risk : entry - rr * risk;
       const t: SmcTrade = {
         id: `ict:${side}:${b.t}`,
         side,
@@ -178,9 +179,9 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
         stop: round(stop, d),
         tp1: round(tp, d),
         tp2: round(tp, d),
-        tp1R: RR,
-        tp2R: RR,
-        tp2Label: "1:3",
+        tp1R: rr,
+        tp2R: rr,
+        tp2Label: `1:${rr}`,
         risk: round(risk, d),
         status: "pending",
         strategy: "ict5m",

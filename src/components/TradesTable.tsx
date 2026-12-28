@@ -169,7 +169,7 @@ export function TradesTable({ rows, d, tz, inst, day, maxH = "max-h-[520px]", sy
                 <td className="text-right text-slate-300">{t.tp2 === t.tp1 ? `1:${t.tp1R}` : `1:${t.tp1R} / 1:${t.tp2R.toFixed(1)}`}</td>
                 <td className="text-slate-400">{t.entryTime ? when(t.entryTime) : "—"}</td>
                 <td className={`font-sans ${st.cls}`} title={t.note}>
-                  {t.note?.startsWith("daily stop") ? <span className="text-red-300">daily stop ⛔</span> : st.text}
+                  {t.note?.startsWith("daily stop") ? <span className="text-red-300">daily stop ⛔</span> : t.status === "target" ? `target 1:${t.tp1R} ✓` : st.text}
                 </td>
                 <td className="text-slate-400">{t.exitTime && t.exitPrice !== undefined ? `${fmtP(t.exitPrice, d)} · ${when(t.exitTime)}` : "—"}</td>
                 <td className={`text-right ${rc}`}>{r !== undefined ? `${r > 0 ? "+" : ""}${r.toFixed(2)}R` : "—"}</td>

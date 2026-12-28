@@ -28,14 +28,17 @@ export async function GET(req: NextRequest) {
     // Simulate over the whole history (so structure is warmed up), then keep setups made in the window.
     // ICT runs on 5-minute candles (Yahoo: 60 days); SMC enters on 1-minute candles (Yahoo: about 30 days).
     const lossStop = parseLossStop(sp.get("lossstop"));
+    // Target reward-to-risk for this backtest: 1:1 to 1:5 (default 1:3, the live setting).
+    const rrIn = Math.round(Number(sp.get("rr")));
+    const rr = rrIn >= 1 && rrIn <= 5 ? rrIn : 3;
     let sim, bars, tfLabel, source, note, step;
     if (strategy === "ict5m") {
       const cb = await loadChartBars(symbol, inst, "5m", "60d");
-      sim = simulateIct(cb.bars, inst, cb.tf.sec, lossStop);
+      sim = simulateIct(cb.bars, inst, cb.tf.sec, lossStop, rr);
       [bars, tfLabel, source, note, step] = [cb.bars, cb.tf.label, cb.source, cb.note, cb.tf.sec];
     } else {
       const m = await loadMtfBars(symbol, inst, zonedToUtc(from, 0, tz) - 86400, "60d");
-      sim = simulateSmcMtf(m.b4, m.b15, m.b1, inst, lossStop);
+      sim = simulateSmcMtf(m.b4, m.b15, m.b1, inst, lossStop, rr);
       [bars, tfLabel, source, note, step] = [m.b1, "4H · 15M · 1M", m.source, m.note, 60];
     }
     if (!bars.length) return errorJson("No candles for this symbol.", 404);
@@ -63,6 +66,7 @@ export async function GET(req: NextRequest) {
         note,
         trades,
         lossStop,
+        rr,
         lockedDays: sim.lockedDays.filter((x) => x >= from && x <= to),
       },
       { headers: { "Cache-Control": "no-store" } },
