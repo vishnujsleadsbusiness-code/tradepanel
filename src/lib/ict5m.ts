@@ -1,19 +1,19 @@
 // ICT 5-minute liquidity strategy, simulated candle by candle. 5M chart only.
 //
-//  BUY (low sweep)                                   SELL (high sweep) is the mirror image
-//  1) TREND  the market is falling into the setup: the support low is a LOWER LOW (below the swing
-//            low before it) and the bounce after it a LOWER HIGH (below the swing high before it).
-//            A buy CHoCH is the change of that downtrend. (For PDL / Asia low / equal lows only the
-//            lower high is checked: those levels are liquidity pools by themselves.)
-//  2) SWEEP  a candle wicks below sell-side liquidity and closes back above it (a fake break):
-//              - an untaken 5M swing low
-//              - PDL (previous day low, New York calendar day)
-//              - Asia low (the 06:30-09:30 IST range, usable after 09:30)
-//              - equal lows (two 5M swing lows within 0.1 ATR of each other)
-//  3) CHoCH  within 12 candles, a candle CLOSES above the swing high (a wick does not count):
-//              - swing-low sweep: the bounce high between that low and the sweep (the last lower high)
-//              - PDL / Asia low / equal lows: the last 5M swing high before the sweep (its leg high),
-//                and it must be a lower high (below the swing high before it).
+//  Two flows each way (the sweep label says which: "5M swing high (HH)" etc.):
+//   SELL reversal:     HH -> HL -> sweep of the HH -> close below the latest HL -> FVG touch -> SELL
+//   SELL continuation: LL -> LH -> sweep of the LH -> close below the latest LL -> FVG touch -> SELL
+//   BUY reversal:      LL -> LH -> sweep of the LL -> close above the latest LH -> FVG touch -> BUY
+//   BUY continuation:  HH -> HL -> sweep of the HL -> close above the latest HH -> FVG touch -> BUY
+//  Written for the BUY side below; SELL is the mirror image.
+//  1) TREND  the market is falling into the setup: the swept swing low is a LOWER LOW (below the swing
+//            low before it) and the last swing high before the sweep a LOWER HIGH (below the swing high
+//            before it).
+//  2) SWEEP  price trades below an untaken 5M swing low (the only liquidity used; PDH/PDL, Asia high/low
+//            and equal highs/lows were removed by the user) and a candle closes back above it, on the same
+//            candle (a wick) or within the next 5 candles (a deeper run); still below after 5 = a real break.
+//  3) CHoCH  within 12 candles, a candle CLOSES above that lower high: the last 5M swing high before
+//            the sweep (the highest high from it to the sweep). A wick does not count.
 //  4) ZONE   the fair value gap left by the move up from the sweep low through the CHoCH (it may form
 //            up to 2 candles after the CHoCH); no FVG -> the order block (last red candle before the move).
 //  5) ENTRY  limit at the top of the FVG / OB, filled when price comes back and touches it.
@@ -27,7 +27,6 @@
 import { DailyStop } from "./dailystop";
 import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
 import { sizeIt } from "./strategy";
-import { local } from "./tz";
 import type { Bar, Instrument, Params, Plan } from "./types";
 import { dailyStopMessage, type DailyStopInfo, type SetupState, type SmcSetup, type SmcTrade, type Sweep, type TradeStatus } from "./smcsetup";
 
@@ -36,8 +35,7 @@ const PIVOT = 3; // a 5M swing: 3 candles each side
 const CHOCH_WITHIN = 12; // candles after the sweep (1 h)
 const FVG_AFTER = 2; // candles after the CHoCH the FVG may still form in
 const EXPIRE_BARS = 24;
-const EQ_ATR = 0.1; // two swings this close (in ATR) are equal highs / lows
-const EQ_LOOKBACK = 100; // ... if the earlier one is at most 100 candles (~8 h) older
+const SWEEP_BARS = 5; // a level closed beyond still counts as swept if a candle closes back inside within 5 candles (user: max 5)
 const round = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 
 type Level = { price: number; label: string; t: number; idx: number; high: boolean; used: boolean };
@@ -48,7 +46,7 @@ type Shift = { w: Watch; c: number; e: number };
 export type IctSim = { trades: SmcTrade[]; watch: Watch[]; lastMss?: { side: "long" | "short"; price: number; t: number }; lockedDays: string[]; daily: DailyStopInfo; used: string[] };
 
 /** rr: the reward-to-risk of the single target (live 1:3; the backtest can pick 1:1 to 1:5). */
-export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = 3, rr = RR): IctSim {
+export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = 3, rr = RR, trace?: (t: number, msg: string) => void): IctSim {
   const daily = new DailyStop(lossStop);
   const d = inst.decimals;
   const n = bars.length;
@@ -59,13 +57,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
   const swings: Level[] = []; // untaken 5M swing highs/lows (liquidity)
   const pivH: number[] = []; // every confirmed swing high / low (index), for the trend check
   const pivL: number[] = [];
-  const eqs: Level[] = []; // equal highs / lows (untaken)
-  let pd: { h: Level; l: Level } | null = null; // previous New York day high / low
-  let dayKey = "";
-  let dayH = { p: -Infinity, i: 0 }, dayL = { p: Infinity, i: 0 };
-  let asiaLv: { h: Level; l: Level } | null = null; // the last finished Asia session range
-  let asiaH = { p: -Infinity, i: 0 }, asiaL = { p: Infinity, i: 0 };
-  let prevName: string | null = null;
+  const broken: { lv: Level; at: number; ext: number }[] = []; // levels closed beyond, waiting for a close back inside
   const watch: { long: Watch | null; short: Watch | null } = { long: null, short: null };
   const shift: { long: Shift | null; short: Shift | null } = { long: null, short: null };
   let lastMss: IctSim["lastMss"];
@@ -121,33 +113,33 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
     if (i < 14) atr = (trSum += tr) / (i + 1);
     else atr = (atr * 13 + tr) / 14;
 
-    // 3a) Liquidity pools: previous day high/low (New York day), Asia session high/low, equal highs/lows.
-    const day = local(b.t, "America/New_York").date;
-    if (day !== dayKey) {
-      if (dayKey && Number.isFinite(dayH.p))
-        pd = { h: { price: dayH.p, label: "PDH", t: bars[dayH.i].t, idx: dayH.i, high: true, used: false }, l: { price: dayL.p, label: "PDL", t: bars[dayL.i].t, idx: dayL.i, high: false, used: false } };
-      dayKey = day;
-      dayH = { p: -Infinity, i: i };
-      dayL = { p: Infinity, i: i };
-    }
-    if (prevName === "Asia" && slot?.name !== "Asia" && Number.isFinite(asiaH.p))
-      asiaLv = { h: { price: asiaH.p, label: "Asia high", t: bars[asiaH.i].t, idx: asiaH.i, high: true, used: false }, l: { price: asiaL.p, label: "Asia low", t: bars[asiaL.i].t, idx: asiaL.i, high: false, used: false } };
-    if (slot?.name === "Asia" && prevName !== "Asia") {
-      asiaLv = null; // yesterday's Asia range is stale once a new Asia session starts
-      asiaH = { p: -Infinity, i };
-      asiaL = { p: Infinity, i };
-    }
-    prevName = slot?.name ?? null;
-
-    // 3b) Sweeps on this candle (before this candle's own pivots exist and before it joins the day / Asia range).
-    // Pools first: on a tie in price (equal lows are made of two swing lows) the pool names the sweep.
-    const pools = [...(pd ? [pd.h, pd.l] : []), ...(asiaLv ? [asiaLv.h, asiaLv.l] : []), ...eqs, ...swings].filter((l) => !l.used);
+    // 3) Sweeps of 5M swing highs / lows on this candle (before this candle's own pivots exist).
+    const pools = swings.filter((l) => !l.used);
     const sweptHigh = pools.filter((l) => l.high && b.h > l.price);
     const sweptLow = pools.filter((l) => !l.high && b.l < l.price);
-    // A close beyond a level takes it without a sweep; either way it is no longer liquidity.
+    // Taken levels are no longer liquidity. A SWEEP = price trades beyond the level and a candle closes
+    // back inside: the same candle (a wick) or within the next 5 candles (a deeper run). Still beyond
+    // after 5 candles = a real break, no setup.
     for (const l of [...sweptHigh, ...sweptLow]) l.used = true;
-    const hiSweep = sweptHigh.filter((l) => b.c < l.price).sort((x, y) => y.price - x.price)[0];
-    const loSweep = sweptLow.filter((l) => b.c > l.price).sort((x, y) => x.price - y.price)[0];
+    const backHigh: { lv: Level; ext: number }[] = [], backLow: { lv: Level; ext: number }[] = [];
+    for (let k = broken.length - 1; k >= 0; k--) {
+      const x = broken[k];
+      if (i - x.at > SWEEP_BARS) {
+        broken.splice(k, 1);
+        continue;
+      }
+      x.ext = x.lv.high ? Math.max(x.ext, b.h) : Math.min(x.ext, b.l);
+      if (x.lv.high ? b.c < x.lv.price : b.c > x.lv.price) {
+        (x.lv.high ? backHigh : backLow).push({ lv: x.lv, ext: x.ext });
+        broken.splice(k, 1);
+      }
+    }
+    for (const l of sweptHigh) if (b.c < l.price) backHigh.push({ lv: l, ext: b.h }); else broken.push({ lv: l, at: i, ext: b.h });
+    for (const l of sweptLow) if (b.c > l.price) backLow.push({ lv: l, ext: b.l }); else broken.push({ lv: l, at: i, ext: b.l });
+    const hiPick = backHigh.sort((x, y) => y.lv.price - x.lv.price)[0];
+    const loPick = backLow.sort((x, y) => x.lv.price - y.lv.price)[0];
+    let hiSweep = hiPick?.lv;
+    let loSweep = loPick?.lv;
     const canTrade = slot !== null && !used.has(slot.key);
     // Highest high / lowest low of bars from..i-1.
     const legHigh = (from: number) => {
@@ -160,45 +152,50 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       for (let k = from; k < i; k++) if (bars[k].l < bars[k0].l) k0 = k;
       return k0;
     };
+    if (trace && (loSweep || hiSweep)) trace(b.t, `sweep ${[loSweep && `low ${loSweep.label} ${loSweep.price}`, hiSweep && `high ${hiSweep.label} ${hiSweep.price}`].filter(Boolean).join(" + ")} | session ${slot?.key ?? "none"}${slot && used.has(slot.key) ? " (already traded)" : ""}`);
+    if (trace && sweptLow.some((l) => b.c <= l.price)) trace(b.t, `closed below ${sweptLow.filter((l) => b.c <= l.price).map((l) => l.label + " " + l.price).join(", ")} (close ${b.c}): a sweep only if a candle closes back above within ${SWEEP_BARS} candles`);
+    if (trace && sweptHigh.some((l) => b.c >= l.price)) trace(b.t, `closed above ${sweptHigh.filter((l) => b.c >= l.price).map((l) => l.label + " " + l.price).join(", ")} (close ${b.c}): a sweep only if a candle closes back below within ${SWEEP_BARS} candles`);
     if (canTrade && loSweep) {
       let ref: number | null = null;
-      if (loSweep.label === "5M swing low") {
-        // CHoCH level = the bounce high between the support low and the sweep (the last lower high).
-        // Downtrend first: the support is a lower low and the bounce a lower high.
-        const k0 = loSweep.idx + 1 < i ? legHigh(loSweep.idx + 1) : null;
-        const prevH = pivBefore(pivH, loSweep.idx), prevL = pivBefore(pivL, loSweep.idx);
-        if (k0 !== null && prevH !== null && prevL !== null && bars[prevH].h > bars[k0].h && bars[prevL].l > loSweep.price) ref = k0;
-      } else {
-        // PDL / Asia low / equal lows: the last swing high before the sweep, which must be a lower high.
-        const k = pivBefore(pivH, i);
-        const prev = k === null ? null : pivBefore(pivH, k);
-        const k0 = k === null ? null : legHigh(k);
-        if (k0 !== null && prev !== null && bars[prev].h > bars[k0].h) ref = k0;
+      // The level to close above: the last 5M swing high before the sweep (its leg high).
+      const k = pivBefore(pivH, i);
+      const prev = k === null ? null : pivBefore(pivH, k);
+      const k0 = k === null ? null : legHigh(k);
+      const lh = k0 !== null && prev !== null && bars[prev].h > bars[k0].h; // that swing is a lower high
+      const hhK = k0 !== null && prev !== null && bars[prev].h < bars[k0].h; // ... or a higher high
+      let tag = "";
+      const prevL = pivBefore(pivL, loSweep.idx);
+      // Reversal: LL -> LH -> sweep of the LL -> close above the LH.
+      if (prevL !== null && bars[prevL].l > loSweep.price && lh) tag = "LL";
+      // Continuation: HH -> HL -> sweep of the HL -> close above the HH.
+      else if (prevL !== null && bars[prevL].l < loSweep.price && hhK) tag = "HL";
+      if (tag) {
+        ref = k0;
+        loSweep = { ...loSweep, label: `5M swing low (${tag})` };
       }
-      if (ref !== null) watch.long = { side: "long", sweep: { label: loSweep.label, price: loSweep.price, t: b.t, extreme: b.l }, idx: i, ref: { price: bars[ref].h, idx: ref }, key: slot.key };
+      if (trace) trace(b.t, ref !== null ? `BUY watch: needs a close above ${bars[ref].h}` : "BUY sweep rejected: neither flow matched (LL+LH reversal or HL+HH continuation)");
+      if (ref !== null) watch.long = { side: "long", sweep: { label: loSweep.label, price: loSweep.price, t: b.t, extreme: loPick!.ext }, idx: i, ref: { price: bars[ref].h, idx: ref }, key: slot.key };
     }
     if (canTrade && hiSweep) {
       let ref: number | null = null;
-      if (hiSweep.label === "5M swing high") {
-        // Uptrend first: the resistance is a higher high and the pullback a higher low.
-        const k0 = hiSweep.idx + 1 < i ? legLow(hiSweep.idx + 1) : null;
-        const prevL = pivBefore(pivL, hiSweep.idx), prevH = pivBefore(pivH, hiSweep.idx);
-        if (k0 !== null && prevL !== null && prevH !== null && bars[prevL].l < bars[k0].l && bars[prevH].h < hiSweep.price) ref = k0;
-      } else {
-        // PDH / Asia high / equal highs: the last swing low before the sweep, which must be a higher low.
-        const k = pivBefore(pivL, i);
-        const prev = k === null ? null : pivBefore(pivL, k);
-        const k0 = k === null ? null : legLow(k);
-        if (k0 !== null && prev !== null && bars[prev].l < bars[k0].l) ref = k0;
+      // The level to close below: the last 5M swing low before the sweep (its leg low).
+      const k = pivBefore(pivL, i);
+      const prev = k === null ? null : pivBefore(pivL, k);
+      const k0 = k === null ? null : legLow(k);
+      const hl = k0 !== null && prev !== null && bars[prev].l < bars[k0].l; // that swing is a higher low
+      const llK = k0 !== null && prev !== null && bars[prev].l > bars[k0].l; // ... or a lower low
+      let tag = "";
+      const prevH = pivBefore(pivH, hiSweep.idx);
+      // Reversal: HH -> HL -> sweep of the HH -> close below the HL.
+      if (prevH !== null && bars[prevH].h < hiSweep.price && hl) tag = "HH";
+      // Continuation: LL -> LH -> sweep of the LH -> close below the LL.
+      else if (prevH !== null && bars[prevH].h > hiSweep.price && llK) tag = "LH";
+      if (tag) {
+        ref = k0;
+        hiSweep = { ...hiSweep, label: `5M swing high (${tag})` };
       }
-      if (ref !== null) watch.short = { side: "short", sweep: { label: hiSweep.label, price: hiSweep.price, t: b.t, extreme: b.h }, idx: i, ref: { price: bars[ref].l, idx: ref }, key: slot.key };
-    }
-    // This candle joins the day and Asia ranges after the sweep check.
-    if (b.h > dayH.p) dayH = { p: b.h, i };
-    if (b.l < dayL.p) dayL = { p: b.l, i };
-    if (slot?.name === "Asia") {
-      if (b.h > asiaH.p) asiaH = { p: b.h, i };
-      if (b.l < asiaL.p) asiaL = { p: b.l, i };
+      if (trace) trace(b.t, ref !== null ? `SELL watch: needs a close below ${bars[ref].l}` : "SELL sweep rejected: neither flow matched (HH+HL reversal or LH+LL continuation)");
+      if (ref !== null) watch.short = { side: "short", sweep: { label: hiSweep.label, price: hiSweep.price, t: b.t, extreme: hiPick!.ext }, idx: i, ref: { price: bars[ref].l, idx: ref }, key: slot.key };
     }
 
     for (const side of ["long", "short"] as const) {
@@ -206,7 +203,10 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       // 4) CHoCH: a candle closes beyond the last lower high / higher low.
       const w = watch[side];
       if (w && w.idx !== i) {
-        if (i - w.idx > CHOCH_WITHIN || slot?.key !== w.key) watch[side] = null;
+        if (i - w.idx > CHOCH_WITHIN || slot?.key !== w.key) {
+          if (trace) trace(b.t, `${side} watch dropped: ${slot?.key !== w.key ? "session ended" : "no CHoCH within 12 candles"} (level ${w.ref.price})`);
+          watch[side] = null;
+        }
         else {
           w.sweep.extreme = long ? Math.min(w.sweep.extreme, b.l) : Math.max(w.sweep.extreme, b.h);
           if (long ? b.c > w.ref.price : b.c < w.ref.price) {
@@ -216,6 +216,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
             let e = w.idx;
             for (let k = w.idx; k <= i; k++) if (long ? bars[k].l < bars[e].l : bars[k].h > bars[e].h) e = k;
             shift[side] = { w, c: i, e };
+            if (trace) trace(b.t, `${side} CHoCH: close ${b.c} beyond ${w.ref.price}`);
           }
         }
       }
@@ -224,6 +225,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       const s = shift[side];
       if (!s) continue;
       if (open || used.has(s.w.key) || slot?.key !== s.w.key || daily.isLocked(b.t)) {
+        if (trace) trace(b.t, `${side} setup skipped: ${open ? "another trade is open/pending" : used.has(s.w.key) ? "session already traded" : daily.isLocked(b.t) ? "daily stop" : "session ended"}`);
         shift[side] = null;
         continue;
       }
@@ -248,7 +250,10 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       const buf = Math.max(atr * 0.1, (inst.pip ?? 0) * 2);
       let stop = long ? Math.min(obLo, zone.lo) - buf : Math.max(obHi, zone.hi) + buf;
       if (Math.abs(entry - stop) < atr * 0.3) stop = long ? entry - atr * 0.3 : entry + atr * 0.3;
-      if (long ? b.c <= entry : b.c >= entry) continue; // price is already back in the zone
+      if (long ? b.c <= entry : b.c >= entry) {
+        if (trace) trace(b.t, `${side} setup skipped: price already back in the ${zone.kind} (close ${b.c}, entry ${round(entry, d)})`);
+        continue; // price is already back in the zone
+      }
       const risk = Math.abs(entry - stop);
       const tp = long ? entry + rr * risk : entry - rr * risk;
       const w0 = s.w;
@@ -274,6 +279,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
         session: w0.key,
       };
       trades.push(t);
+      if (trace) trace(b.t, `${side} ORDER at ${t.entry} (${zone.kind} ${t.zoneLo}-${t.zoneHi}), stop ${t.stop}, target ${t.tp1}`);
       open = t;
       openChoch = s.c;
     }
@@ -287,20 +293,14 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
         if (bars[k].h >= bars[j].h) isH = false;
         if (bars[k].l <= bars[j].l) isL = false;
       }
-      const tol = atr * EQ_ATR;
       if (isH) {
-        const twin = swings.find((l) => !l.used && l.high && l.label === "5M swing high" && l.idx >= j - EQ_LOOKBACK && Math.abs(l.price - bars[j].h) <= tol);
-        if (twin) eqs.push({ price: Math.max(twin.price, bars[j].h), label: "Equal highs", t: bars[j].t, idx: j, high: true, used: false });
         swings.push({ price: bars[j].h, label: "5M swing high", t: bars[j].t, idx: j, high: true, used: false });
         pivH.push(j);
       }
       if (isL) {
-        const twin = swings.find((l) => !l.used && !l.high && l.label === "5M swing low" && l.idx >= j - EQ_LOOKBACK && Math.abs(l.price - bars[j].l) <= tol);
-        if (twin) eqs.push({ price: Math.min(twin.price, bars[j].l), label: "Equal lows", t: bars[j].t, idx: j, high: false, used: false });
         swings.push({ price: bars[j].l, label: "5M swing low", t: bars[j].t, idx: j, high: false, used: false });
         pivL.push(j);
       }
-      for (let k = eqs.length - 1; k >= 0; k--) if (eqs[k].used || eqs[k].idx < j - 300) eqs.splice(k, 1);
       // Keep the lists short.
       for (let k = swings.length - 1, kept = 0; k >= 0; k--) {
         if (swings[k].used || ++kept > 40) swings.splice(k, 1);

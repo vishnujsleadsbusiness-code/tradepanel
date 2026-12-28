@@ -283,7 +283,7 @@ export default function BacktestDialog({
             <div className="grid h-full place-items-center text-center text-sm text-slate-500">
               <div>
                 Choose the dates and press <b className="text-slate-300">Start backtest</b>.
-                <div className="mt-1 text-[11px]">The last 60 days use live Yahoo candles. Older ranges use the downloaded 1-minute history{hist ? ` (on disk: ${fmtDay(hist.from)} to ${fmtDay(hist.to)})` : " (none downloaded yet)"}.</div>
+                <div className="mt-1 text-[11px]">The last {strat.days + 1} days use live Yahoo candles. Older ranges use the downloaded 1-minute history{hist ? ` (on disk: ${fmtDay(hist.from)} to ${fmtDay(hist.to)})` : " (none downloaded yet)"}.</div>
               </div>
             </div>
           )}

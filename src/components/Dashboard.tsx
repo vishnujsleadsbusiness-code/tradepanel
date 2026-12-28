@@ -462,13 +462,13 @@ export default function Dashboard() {
             {ict ? (
             <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-slate-400">
               <li>
-                <b className="text-slate-300">Trend into the setup</b>: BUY only after a fall (lower low + lower high), SELL only after a rally (higher high + higher low). 5M chart only.
+                <b className="text-slate-300">Flows</b> (5M chart only): SELL reversal = HH → HL → sweep of the HH → close below the HL. SELL continuation = LL → LH → sweep of the LH → close below the LL. BUY reversal = LL → LH → sweep of the LL → close above the LH. BUY continuation = HH → HL → sweep of the HL → close above the HH. Then FVG touch → entry.
               </li>
               <li>
-                <b className="text-slate-300">Sweep</b>: a 5M wick takes liquidity and the candle closes back inside (a fake break): a 5M swing low/high, PDL/PDH, Asia low/high or equal lows/highs. Lows → BUY, highs → SELL.
+                <b className="text-slate-300">Sweep</b>: price trades beyond liquidity and a 5M candle closes back inside, on the same candle or within 5 candles (still beyond after 5 = real break). Liquidity = 5M swing highs and lows only.
               </li>
               <li>
-                <b className="text-slate-300">CHoCH</b>: within 1 hour, a 5M candle <i>closes</i> above the swing high before the sweep (SELL: below the swing low). A wick does not count.
+                <b className="text-slate-300">CHoCH</b>: within 1 hour, a 5M candle <i>closes</i> above the last swing high before the sweep, the LH (SELL: below the last swing low, the HL). A wick does not count.
               </li>
               <li>
                 <b className="text-slate-300">Entry</b>: limit at the edge of the FVG left by the move through the CHoCH (or its order block), when price comes back and touches it. If a CHoCH the other way forms first (BUY: a 5M close below the swing low made after the buy CHoCH), the setup is cancelled.
