@@ -3,7 +3,7 @@
 //  1) 4H TREND   direction of the last 4H break of structure. Bullish -> BUY trades only, bearish -> SELL only.
 //  2) 15M TREND  must agree with the 4H trend.
 //  3) 15M ZONES  order blocks (born at each 15M break) and fair value gaps in that direction.
-//  4) RETEST     price comes back into a 15M zone (first touch) inside the Asia, London or New York session.
+//  4) RETEST     price comes back into a 15M zone (first touch) inside the Asia or New York session.
 //                From here on the 1-minute chart decides.
 //  5) CONFIRM    whichever comes first, within 60 minutes of the retest:
 //                a) 1M CHoCH: a 1M close beyond the last 1M swing (above it for buys). Entry: limit at the
@@ -12,10 +12,10 @@
 //                   so it flips to support/resistance. Entry: limit at its edge when price retraces into it.
 //  6) EXIT       stop beyond the 1M swing low (buys) / high (sells) of the retest; one target at 1:3.
 //  7) SESSIONS   the retest, the confirmation and the fill must all happen inside one session (sessions.ts).
-//                At most one trade per session: one Asia, one London, one New York, so three a day. An unfilled order is
+//                At most one trade per session: one Asia, one New York, so two a day. An unfilled order is
 //                cancelled when its session ends, after 60 minutes, or if price runs to the target first.
 //                One trade at a time.
-import { DailyStop } from "./dailystop";
+import { DailyStop, DEFAULT_LOSS_STOP } from "./dailystop";
 import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
 import { sizeIt } from "./strategy";
 import type { Bar, Instrument, Params, Plan } from "./types";
@@ -131,7 +131,7 @@ export type MtfSim = {
 };
 
 /** rr: the reward-to-risk of the single target (live 1:3; the backtest can pick 1:1 to 1:5). */
-export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrument, lossStop = 3, rr = RR): MtfSim {
+export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrument, lossStop = DEFAULT_LOSS_STOP, rr = RR): MtfSim {
   const daily = new DailyStop(lossStop);
   const d = inst.decimals;
   const pip = inst.pip ?? 0;
@@ -310,7 +310,7 @@ const TREND_TXT = (t: Trend) => (t === 1 ? "bullish" : t === -1 ? "bearish" : "n
 const zoneName = (k: string) => (k === "Order block" ? "OB" : k === "Fair value gap" ? "FVG" : "IFVG");
 
 /** What to show live: the open/pending trade, else a retest waiting for 1M, else the zone to wait for. */
-export function smcMtfSetup(b4: Bar[], b15: Bar[], b1: Bar[], lastPrice: number, p: Params, inst: Instrument, lossStop = 3, tz = "Asia/Kolkata"): SmcSetup {
+export function smcMtfSetup(b4: Bar[], b15: Bar[], b1: Bar[], lastPrice: number, p: Params, inst: Instrument, lossStop = DEFAULT_LOSS_STOP, tz = "Asia/Kolkata"): SmcSetup {
   const d = inst.decimals;
   const now = b1.length ? b1[b1.length - 1].t : Math.floor(Date.now() / 1000);
   const city = tz === "Asia/Kolkata" ? "IST" : tz;

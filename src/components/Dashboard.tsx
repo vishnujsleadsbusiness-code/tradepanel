@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import BacktestDialog from "./BacktestDialog";
+import { DEFAULT_LOSS_STOP } from "@/lib/dailystop";
 import { fmtDay, TradeSummary, TradesTable, type TradeRow } from "./TradesTable";
 import TradingChart, { type ChartHandle, type ChartLine, type ChartMarker } from "./TradingChart";
 import { useLiveTicks, type Tick } from "./useLiveTicks";
@@ -28,7 +29,7 @@ type AnalyzeResp = {
   smcError: string | null;
 };
 type ScanRow = { symbol: string; instrument?: Instrument; name?: string; price?: number; marketTime?: number; analysis?: DailyAnalysis | null; error?: string };
-type Settings = { strategy?: StrategyId; lossStop?: number; session: string; or: number; stop: StopRule; atrk: number; target: number; dir: Direction; account: number; risk: number; date: string };
+type Settings = { strategy?: StrategyId; dailyStop?: number; session: string; or: number; stop: StopRule; atrk: number; target: number; dir: Direction; account: number; risk: number; date: string };
 
 /** Pairs the user dropped: hidden even if an old browser setting still lists them. Gold only (2026-12-28). */
 const REMOVED = new Set(["EURUSD=X", "GBPUSD=X"]);
@@ -111,7 +112,9 @@ export default function Dashboard() {
   const sym = symbol[0] && !REMOVED.has(symbol[0]) ? symbol[0] : DEFAULT_SYMBOL[0];
   const strategy: StrategyId = settings.strategy && SHOWN.includes(settings.strategy) ? settings.strategy : SHOWN[0];
   const ict = strategy === "ict5m";
-  const lossStop = settings.lossStop ?? 3; // stop trading for the day after N losing trades (0 = off)
+  // Stop trading for the day after N losing trades (0 = off). Default 2 (user, 2026-12-28). Saved as "dailyStop";
+  // the old "lossStop" field (default 3) is ignored, so earlier saved settings start at 2.
+  const lossStop = settings.dailyStop ?? DEFAULT_LOSS_STOP;
   const ready = useHydrated();
 
   const [data, setData] = useState<AnalyzeResp | null>(null);
@@ -570,7 +573,7 @@ export default function Dashboard() {
                   <input type="number" min={0} value={settings.risk} onChange={(e) => update("risk", Number(e.target.value))} className={inputCls} />
                 </Field>
                 <Field label="Daily stop">
-                  <select value={lossStop} onChange={(e) => update("lossStop", Number(e.target.value))} className={inputCls} title="Stop trading for the rest of the day (IST) after this many losing trades">
+                  <select value={lossStop} onChange={(e) => update("dailyStop", Number(e.target.value))} className={inputCls} title="Stop trading for the rest of the day (IST) after this many losing trades">
                     {[0, 2, 3, 4, 5].map((n) => (
                       <option key={n} value={n}>
                         {n ? `after ${n} losses` : "off"}
@@ -694,7 +697,7 @@ const STATE_BADGE: Record<SetupState, { tone: "green" | "red" | "amber" | "blue"
 function SessionRule({ hours }: { hours?: string }) {
   return (
     <li>
-      <b className="text-slate-300">Sessions</b>: every step, from the setup to the fill, must happen inside one session. At most one trade in Asia, one in London and one in New York (3 a day) ({hours ?? "Asia 06:30–09:30 · London 13:30–16:30 · New York 18:30–21:30 IST"}).
+      <b className="text-slate-300">Sessions</b>: every step, from the setup to the fill, must happen inside one session. At most one trade in Asia and one in New York (2 a day); no trades in London ({hours ?? "Asia 06:30–09:30 · New York 18:30–21:30 IST"}).
     </li>
   );
 }
@@ -953,7 +956,7 @@ function SetupsTable({ nowMs, strategy, lossStop, sym, target, account, risk, da
             <TradesTable rows={rows} d={d} tz={tz} inst={inst} day={day} />
           )}
           <p className="mt-2 text-[11px] text-slate-500">
-            Simulated on {fresh.tf} candles: a limit fills when a candle touches the entry; if a candle touches entry and stop together it counts as a loss. Result: −1R at the stop, +3R at the target. Entries only in the Asia, London and New York sessions. Spreads and slippage are not included. Times in IST.
+            Simulated on {fresh.tf} candles: a limit fills when a candle touches the entry; if a candle touches entry and stop together it counts as a loss. Result: −1R at the stop, +3R at the target. Entries only in the Asia and New York sessions (no London). Spreads and slippage are not included. Times in IST.
           </p>
         </>
       )}

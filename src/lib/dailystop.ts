@@ -47,9 +47,12 @@ export class DailyStop {
   }
 }
 
-/** Query parameter -> losses per day (0 = off). Default 3. */
+/** Default daily stop: no new trades after 2 losing trades in one IST day (user, 2026-12-28; was 3). */
+export const DEFAULT_LOSS_STOP = 2;
+
+/** Query parameter -> losses per day (0 = off). Default 2. */
 export function parseLossStop(v: string | null): number {
-  if (v === null || v === "") return 3;
+  if (v === null || v === "") return DEFAULT_LOSS_STOP;
   const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.max(0, Math.min(10, n)) : 3;
+  return Number.isFinite(n) ? Math.max(0, Math.min(10, n)) : DEFAULT_LOSS_STOP;
 }

@@ -495,7 +495,21 @@ export default function TradingChart({ symbol, title, decimals: d, pip, tz, stre
     markersApi.current.setMarkers(ms);
   }, [api, bars, orbMarkers, orbOn]);
 
-  /* ---------------- fullscreen */
+  /* ---------------- fullscreen (phones: turn to landscape) */
+  const [phone, setPhone] = useState(false);
+  const [portrait, setPortrait] = useState(false);
+  const [rotateHint, setRotateHint] = useState(true);
+  useEffect(() => {
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const port = window.matchMedia("(orientation: portrait)");
+    const sync = () => {
+      setPhone(coarse.matches && Math.min(window.screen.width, window.screen.height) < 600);
+      setPortrait(port.matches);
+    };
+    sync();
+    port.addEventListener("change", sync);
+    return () => port.removeEventListener("change", sync);
+  }, []);
   useEffect(() => {
     const on = () => {
       if (!document.fullscreenElement) setFs((f) => (f === "native" ? "off" : f));
@@ -503,18 +517,31 @@ export default function TradingChart({ symbol, title, decimals: d, pip, tz, stre
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
+  type Lockable = ScreenOrientation & { lock?: (o: "landscape") => Promise<void> };
   const toggleFs = async () => {
     if (fs !== "off") {
+      try {
+        window.screen.orientation?.unlock?.();
+      } catch {}
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
       setFs("off");
       return;
     }
+    const node = wrapRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void }) | null;
     try {
-      await wrapRef.current!.requestFullscreen();
+      if (node?.requestFullscreen) await node.requestFullscreen();
+      else if (node?.webkitRequestFullscreen) await node.webkitRequestFullscreen();
+      else throw new Error("no fullscreen");
       setFs("native");
     } catch {
-      setFs("css");
+      setFs("css"); // iPhone Safari: no element full screen, so cover the page instead
     }
+    // Phones: turn the chart to landscape. Android allows this once in full screen; iPhone does not,
+    // so there a hint asks to turn the phone sideways (the chart then fills the landscape screen).
+    setRotateHint(true);
+    try {
+      await (window.screen.orientation as Lockable | undefined)?.lock?.("landscape");
+    } catch {}
   };
 
   /** Delete a drawing, or an indicator box/line (id "smc:…"). */
@@ -1008,8 +1035,17 @@ export default function TradingChart({ symbol, title, decimals: d, pip, tz, stre
   return (
     <div
       ref={wrapRef}
-      className={`flex flex-col overflow-hidden bg-[#0a101c] ${fs === "off" ? "h-[640px] rounded-xl border border-slate-800" : fs === "css" ? "fixed inset-0 z-50" : "h-full w-full"}`}
+      className={`relative flex flex-col overflow-hidden bg-[#0a101c] ${fs === "off" ? "h-[640px] rounded-xl border border-slate-800" : fs === "css" ? "fixed inset-0 z-50 h-[100dvh]" : "h-full w-full"}`}
     >
+      {fs !== "off" && phone && portrait && rotateHint && (
+        <div className="absolute inset-x-0 bottom-10 z-40 mx-auto flex w-fit max-w-[90%] items-center gap-2 rounded-lg bg-slate-900/95 px-3 py-2 text-xs text-slate-200 shadow-lg ring-1 ring-slate-700">
+          <span className="text-lg">⟳</span>
+          Turn your phone sideways to see the chart in landscape.
+          <button onClick={() => setRotateHint(false)} className="ml-1 rounded px-1.5 text-slate-400 hover:bg-slate-800" aria-label="Hide hint">
+            ✕
+          </button>
+        </div>
+      )}
       {/* top bar */}
       <div className="flex flex-wrap items-center gap-1 border-b border-slate-800 px-2 py-1.5">
         <span className="mr-2 truncate text-sm font-semibold text-slate-200">{title}</span>

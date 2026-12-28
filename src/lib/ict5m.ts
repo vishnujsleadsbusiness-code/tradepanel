@@ -29,9 +29,9 @@
 //     zone, an opposite CHoCH forms (BUY: a 5M close below a swing low made after the buy CHoCH;
 //     SELL: a close above a swing high made after the sell CHoCH), the order is cancelled.
 //  8) Sessions: the sweep, the CHoCH and the fill must all happen inside one session (sessions.ts).
-//     At most one trade per session: one Asia, one London, one New York, so three a day.
+//     At most one trade per session: one Asia, one New York, so two a day (no London trades).
 //     An unfilled order is cancelled when its session ends.
-import { DailyStop } from "./dailystop";
+import { DailyStop, DEFAULT_LOSS_STOP } from "./dailystop";
 import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
 import { sizeIt } from "./strategy";
 import type { Bar, Instrument, Params, Plan } from "./types";
@@ -54,7 +54,7 @@ type Shift = { w: Watch; c: number; e: number };
 export type IctSim = { trades: SmcTrade[]; watch: Watch[]; lastMss?: { side: "long" | "short"; price: number; t: number }; lockedDays: string[]; daily: DailyStopInfo; used: string[] };
 
 /** rr: the reward-to-risk of the single target (live 1:3; the backtest can pick 1:1 to 1:5). */
-export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = 3, rr = RR, trace?: (t: number, msg: string) => void): IctSim {
+export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossStop = DEFAULT_LOSS_STOP, rr = RR, trace?: (t: number, msg: string) => void): IctSim {
   const daily = new DailyStop(lossStop);
   const d = inst.decimals;
   const n = bars.length;
@@ -378,7 +378,7 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
 }
 
 /** What to show live for ICT 5M: the open/pending trade, else a sweep waiting for its shift, else the last trade. */
-export function ictSetup(bars: Bar[], step: number, lastPrice: number, p: Params, inst: Instrument, lossStop = 3): SmcSetup {
+export function ictSetup(bars: Bar[], step: number, lastPrice: number, p: Params, inst: Instrument, lossStop = DEFAULT_LOSS_STOP): SmcSetup {
   const d = inst.decimals;
   const base: SmcSetup = { tf: "5m", trend: "none", state: "none", lastPrice, reasons: [], message: "", others: 0, strategy: "ict5m", single: true };
   if (bars.length < 60) return { ...base, message: "Not enough 5-minute candles yet." };
