@@ -13,7 +13,7 @@ const STRATEGIES = [
   { id: "ict5m", label: "ICT 5M liquidity (sweep · MSS · FVG/OB)", tf: "5 min", days: 59 },
 ];
 // How far back the free candles go: SMC enters on 1-minute candles (Yahoo keeps ~30 days), ICT on 5-minute (60 days).
-
+//hirejr
 const addDays = (ymd: string, n: number) => {
   const [y, m, d] = ymd.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
@@ -21,7 +21,7 @@ const addDays = (ymd: string, n: number) => {
 
 const field = "flex flex-col gap-1 text-[11px] font-medium tracking-wide text-slate-400 uppercase";
 const input = "rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm font-normal tracking-normal text-slate-100 normal-case outline-none focus:border-sky-500 [color-scheme:dark]";
-
+const f = 0;
 export default function BacktestDialog({
   symbols,
   defaultSymbol,
