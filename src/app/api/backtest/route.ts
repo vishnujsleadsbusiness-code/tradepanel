@@ -11,6 +11,9 @@ import { parseLossStop } from "@/lib/dailystop";
 import { sizeIt } from "@/lib/strategy";
 import { local } from "@/lib/tz";
 
+// A year of 1-minute candles takes a while to replay; give hosted (Vercel) functions up to 60 s.
+export const maxDuration = 60;
+
 
 
 /** Backtest a strategy between two dates (inclusive, in the given timezone). */

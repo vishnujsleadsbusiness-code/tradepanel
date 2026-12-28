@@ -40,5 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# downloaded 1-minute history (scripts/fetch_dukascopy.py)
-/data/m1
+# downloaded 1-minute history (scripts/fetch_dukascopy.py): gold and GBPUSD are committed so the
+# hosted site (Vercel) can backtest a year or more; EURUSD was dropped from the app.
+/data/m1/EURUSD
