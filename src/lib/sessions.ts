@@ -1,50 +1,51 @@
-// Trading sessions. Both strategies trade only inside a session, at most one trade per session:
-// one in London, one in New York, so at most two a day.
+// Trading sessions, fixed in India time (IST, user's choice). Both strategies trade only inside a
+// session, at most one trade per session, so at most three a day. Monday to Friday (IST date).
 //
-//  London    08:00 London time until New York opens (the overlap belongs to New York)
-//  New York  08:00 – 17:00 New York time
+//  Asia      06:30 – 09:30 IST
+//  London    13:30 – 16:30 IST
+//  New York  18:30 – 21:30 IST   (one New York session, no AM/PM split)
 //
-// Hours are each city's own local time, so summer-time changes are handled automatically.
-// Winter in IST: London 13:30–18:30, New York 18:30–03:30.
+// Outside these windows nothing new happens: no sweep, no CHoCH, no fill.
 import { local } from "./tz";
 
-const LON = "Europe/London";
-const NY = "America/New_York";
-const OPEN = 8 * 60;
-const NY_CLOSE = 17 * 60;
+const IST = "Asia/Kolkata";
 
-export type SessionName = "London" | "New York";
-/** The session at a time; `key` names that one session (name + its local date), e.g. "London 2026-12-22". */
+export type SessionName = "Asia" | "London" | "New York";
+/** The session at a time; `key` names that one session (name + its IST date), e.g. "London 2026-12-22". */
 export type SessionSlot = { name: SessionName; key: string };
+
+/** The three sessions in IST minutes from midnight: [name, open, close). */
+export const SESSIONS_IST: [SessionName, number, number][] = [
+  ["Asia", 6 * 60 + 30, 9 * 60 + 30],
+  ["London", 13 * 60 + 30, 16 * 60 + 30],
+  ["New York", 18 * 60 + 30, 21 * 60 + 30],
+];
 
 const weekday = (w: string) => w !== "Sat" && w !== "Sun";
 
 export function sessionSlot(t: number): SessionSlot | null {
-  const ny = local(t, NY);
-  if (weekday(ny.weekday) && ny.minutes >= OPEN && ny.minutes < NY_CLOSE) return { name: "New York", key: `New York ${ny.date}` };
-  const lon = local(t, LON);
-  // London has opened and New York has not yet (same calendar day in New York, before 08:00).
-  if (weekday(lon.weekday) && lon.minutes >= OPEN && lon.date === ny.date && ny.minutes < OPEN) return { name: "London", key: `London ${lon.date}` };
+  const ist = local(t, IST);
+  if (!weekday(ist.weekday)) return null;
+  for (const [name, open, close] of SESSIONS_IST) if (ist.minutes >= open && ist.minutes < close) return { name, key: `${name} ${ist.date}` };
   return null;
 }
 
 export const sessionAt = (t: number): SessionName | null => sessionSlot(t)?.name ?? null;
 export const inSession = (t: number) => sessionSlot(t) !== null;
 
-/** Human text for the date of t, e.g. "London 13:30–18:30 · New York 18:30–03:30 IST". */
+/** Human text for the date of t, e.g. "Asia 06:30–09:30 · London 13:30–16:30 · New York 18:30–21:30 IST". */
 export function sessionHours(t: number, tz: string, city: string): string {
   const hm = (m: number) => {
     const x = ((m % 1440) + 1440) % 1440;
     return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
   };
-  const off = (zone: string) => local(t, tz).minutes - local(t, zone).minutes; // display minus session city
-  const lonOpen = OPEN + off(LON), nyOpen = OPEN + off(NY), nyClose = NY_CLOSE + off(NY);
-  return `London ${hm(lonOpen)}–${hm(nyOpen)} · New York ${hm(nyOpen)}–${hm(nyClose)} ${city}`;
+  const off = local(t, tz).minutes - local(t, IST).minutes; // display zone minus IST
+  return `${SESSIONS_IST.map(([name, open, close]) => `${name} ${hm(open + off)}–${hm(close + off)}`).join(" · ")} ${city}`;
 }
 
 /** Live text when the current session already had its trade. */
 export function sessionDoneMessage(now: number): string | null {
   const s = sessionSlot(now);
   if (!s) return null;
-  return `The ${s.name} trade is already taken (one trade per session). Next chance: ${s.name === "London" ? "the New York session" : "London tomorrow"}.`;
+  return `The ${s.name} trade is already taken (one trade per session). Next chance: ${s.name === "Asia" ? "the London session" : s.name === "London" ? "the New York session" : "Asia tomorrow"}.`;
 }

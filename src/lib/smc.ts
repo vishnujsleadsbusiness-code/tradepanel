@@ -35,14 +35,13 @@ export type SmcOptions = {
 };
 
 const ALL_TF = ["1m", "5m", "15m", "1h", "4h", "1d"];
-// ICT killzones, New York time. Asia runs 20:00 to midnight.
+// Session boxes = the three trading sessions, India time (same as src/lib/sessions.ts). One New York box.
 export const SMC_DEFAULTS: SmcOptions = {
-  tz: "America/New_York",
+  tz: "Asia/Kolkata",
   kz: [
-    { id: "asia", name: "Asia", on: true, from: "20:00", to: "00:00", color: "#6366f1" },
-    { id: "london", name: "London", on: true, from: "02:00", to: "05:00", color: "#ef4444" },
-    { id: "nyam", name: "NY AM", on: true, from: "08:30", to: "11:00", color: "#22c55e" },
-    { id: "nypm", name: "NY PM", on: true, from: "13:30", to: "16:00", color: "#f59e0b" },
+    { id: "asia", name: "Asia", on: true, from: "06:30", to: "09:30", color: "#6366f1" },
+    { id: "london", name: "London", on: true, from: "13:30", to: "16:30", color: "#ef4444" },
+    { id: "ny", name: "New York", on: true, from: "18:30", to: "21:30", color: "#22c55e" },
   ],
   kzDays: 6,
   kzLabels: true,
@@ -59,6 +58,8 @@ export const SMC_DEFAULTS: SmcOptions = {
 export function mergeSmcOptions(o?: Partial<SmcOptions> | null): SmcOptions {
   const d = SMC_DEFAULTS;
   if (!o) return d;
+  // Settings saved before the IST sessions (NY AM / NY PM killzones in New York time) take the new sessions.
+  if (Array.isArray(o.kz) && o.kz.some((k) => k.id === "nyam" || k.id === "nypm")) o = { ...o, kz: d.kz, tz: d.tz };
   return {
     ...d,
     ...o,

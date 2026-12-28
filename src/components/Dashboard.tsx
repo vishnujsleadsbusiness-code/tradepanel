@@ -465,10 +465,10 @@ export default function Dashboard() {
                 <b className="text-slate-300">Trend into the setup</b>: BUY only after a fall (lower low + lower high), SELL only after a rally (higher high + higher low). 5M chart only.
               </li>
               <li>
-                <b className="text-slate-300">Sweep</b>: a 5M wick breaks the support low (BUY) or resistance high (SELL) and the candle closes back inside: a fake break.
+                <b className="text-slate-300">Sweep</b>: a 5M wick takes liquidity and the candle closes back inside (a fake break): a 5M swing low/high, PDL/PDH, Asia low/high or equal lows/highs. Lows → BUY, highs → SELL.
               </li>
               <li>
-                <b className="text-slate-300">CHoCH</b>: within 1 hour, a 5M candle <i>closes</i> above the bounce high between the support and the sweep (SELL: below the pullback low). A wick does not count.
+                <b className="text-slate-300">CHoCH</b>: within 1 hour, a 5M candle <i>closes</i> above the swing high before the sweep (SELL: below the swing low). A wick does not count.
               </li>
               <li>
                 <b className="text-slate-300">Entry</b>: limit at the edge of the FVG left by the move through the CHoCH (or its order block), when price comes back and touches it. If a CHoCH the other way forms first (BUY: a 5M close below the swing low made after the buy CHoCH), the setup is cancelled.
@@ -694,7 +694,7 @@ const STATE_BADGE: Record<SetupState, { tone: "green" | "red" | "amber" | "blue"
 function SessionRule({ hours }: { hours?: string }) {
   return (
     <li>
-      <b className="text-slate-300">Sessions</b>: every step, from the setup to the fill, must happen inside one session. At most one trade in London and one in New York (2 a day) ({hours ?? "London 08:00 London time until New York opens · New York 08:00–17:00 New York time"}).
+      <b className="text-slate-300">Sessions</b>: every step, from the setup to the fill, must happen inside one session. At most one trade in Asia, one in London and one in New York (3 a day) ({hours ?? "Asia 06:30–09:30 · London 13:30–16:30 · New York 18:30–21:30 IST"}).
     </li>
   );
 }
@@ -953,7 +953,7 @@ function SetupsTable({ nowMs, strategy, lossStop, sym, target, account, risk, da
             <TradesTable rows={rows} d={d} tz={tz} inst={inst} day={day} />
           )}
           <p className="mt-2 text-[11px] text-slate-500">
-            Simulated on {fresh.tf} candles: a limit fills when a candle touches the entry; if a candle touches entry and stop together it counts as a loss. Result: −1R at the stop, +3R at the target. Entries only in the London and New York sessions. Spreads and slippage are not included. Times in IST.
+            Simulated on {fresh.tf} candles: a limit fills when a candle touches the entry; if a candle touches entry and stop together it counts as a loss. Result: −1R at the stop, +3R at the target. Entries only in the Asia, London and New York sessions. Spreads and slippage are not included. Times in IST.
           </p>
         </>
       )}

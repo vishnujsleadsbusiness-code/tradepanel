@@ -148,7 +148,7 @@ export function TradesTable({ rows, d, tz, inst, day, maxH = "max-h-[520px]", sy
                 )}
                 <td className="text-slate-300">
                   {when(t.created)}
-                  {t.session && <span className={`ml-1.5 rounded px-1 py-px font-sans text-[9px] font-semibold ${t.session.startsWith("London") ? "bg-sky-500/15 text-sky-300" : "bg-amber-500/15 text-amber-300"}`}>{t.session.startsWith("London") ? "LDN" : "NY"}</span>}
+                  {t.session && <span className={`ml-1.5 rounded px-1 py-px font-sans text-[9px] font-semibold ${t.session.startsWith("London") ? "bg-sky-500/15 text-sky-300" : t.session.startsWith("Asia") ? "bg-violet-500/15 text-violet-300" : "bg-amber-500/15 text-amber-300"}`}>{t.session.startsWith("London") ? "LDN" : t.session.startsWith("Asia") ? "ASIA" : "NY"}</span>}
                 </td>
                 <td>
                   <span className={`rounded px-1.5 py-0.5 font-sans text-[11px] font-semibold ${t.side === "long" ? "bg-emerald-500/15 text-emerald-300" : "bg-red-500/15 text-red-300"}`}>

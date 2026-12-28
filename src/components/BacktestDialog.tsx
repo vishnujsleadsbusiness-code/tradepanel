@@ -350,7 +350,7 @@ export default function BacktestDialog({
                 <p className="text-sm text-slate-500">No entries in this range{filledOnly ? " that were filled" : ""}.</p>
               )}
               <p className="mt-2 text-[11px] text-slate-500">
-                A limit fills when a candle touches the entry; entry and stop in the same candle counts as a loss. Result: −1R at the stop, +{res.rr ?? 3}R at the target (1:{res.rr ?? 3}). Entries only in the London and New York sessions. No spread, slippage or commission. Past results do not predict future ones. Times in IST.
+                A limit fills when a candle touches the entry; entry and stop in the same candle counts as a loss. Result: −1R at the stop, +{res.rr ?? 3}R at the target (1:{res.rr ?? 3}). Entries only in the Asia, London and New York sessions. No spread, slippage or commission. Past results do not predict future ones. Times in IST.
               </p>
             </div>
           )}
