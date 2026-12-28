@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# downloaded 1-minute history (scripts/fetch_dukascopy.py)
+/data/m1

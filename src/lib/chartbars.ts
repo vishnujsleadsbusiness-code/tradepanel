@@ -9,7 +9,7 @@ import { getChart, getChartPeriod } from "./yahoo";
 
 export type ChartBars = { bars: Bar[]; tf: Timeframe; source: string; basis: number | null; note: string | null };
 
-function aggregate(bars: Bar[], step: number): Bar[] {
+export function aggregate(bars: Bar[], step: number): Bar[] {
   const out: Bar[] = [];
   for (const b of bars) {
     const t = b.t - (b.t % step);

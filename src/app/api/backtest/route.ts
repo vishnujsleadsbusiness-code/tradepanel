@@ -1,5 +1,7 @@
 import type { NextRequest } from "next/server";
-import { loadChartBars, loadMtfBars } from "@/lib/chartbars";
+import { aggregate, loadChartBars, loadMtfBars } from "@/lib/chartbars";
+import { loadStoreM1, storeRange } from "@/lib/m1store";
+import { roundBars } from "@/lib/strategy";
 import { errorJson, parseRequest } from "@/lib/params";
 import { simulateSmcMtf } from "@/lib/smcmtf";
 import { zonedToUtc } from "@/lib/tz";
@@ -32,7 +34,26 @@ export async function GET(req: NextRequest) {
     const rrIn = Math.round(Number(sp.get("rr")));
     const rr = rrIn >= 1 && rrIn <= 5 ? rrIn : 3;
     let sim, bars, tfLabel, source, note, step;
-    if (strategy === "ict5m") {
+    // Older than Yahoo keeps (1m: ~30 days for SMC, 5m: 60 days for ICT)? Use the downloaded 1-minute
+    // history (scripts/fetch_dukascopy.py) for every timeframe, so 4H, 15M, 5M and 1M all agree.
+    const fromSec = zonedToUtc(from, 0, tz), toSec = zonedToUtc(to, 1440, tz);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const store = inst.stream ? storeRange(inst.stream) : null;
+    const useStore = store !== null && fromSec < nowSec - (strategy === "ict5m" ? 59 : 29) * 86400;
+    if (useStore) {
+      const m1 = roundBars(loadStoreM1(inst.stream!, fromSec - 30 * 86400, Math.min(toSec, nowSec)), inst.decimals);
+      if (!m1.length) return errorJson(`No downloaded 1-minute history for ${inst.label} in this range (on disk: ${store.from} to ${store.to}).`, 404);
+      if (strategy === "ict5m") {
+        const b5 = aggregate(m1, 300);
+        sim = simulateIct(b5, inst, 300, lossStop, rr);
+        [bars, tfLabel, step] = [b5, "5m", 300];
+      } else {
+        sim = simulateSmcMtf(aggregate(m1, 14400), aggregate(m1, 900), m1, inst, lossStop, rr);
+        [bars, tfLabel, step] = [m1, "4H · 15M · 1M", 60];
+      }
+      source = "Dukascopy 1-minute history (bid), saved on this computer";
+      note = store.to < to ? `The downloaded history ends on ${store.to}; run scripts/fetch_dukascopy.py again to add newer days.` : null;
+    } else if (strategy === "ict5m") {
       const cb = await loadChartBars(symbol, inst, "5m", "60d");
       sim = simulateIct(cb.bars, inst, cb.tf.sec, lossStop, rr);
       [bars, tfLabel, source, note, step] = [cb.bars, cb.tf.label, cb.source, cb.note, cb.tf.sec];

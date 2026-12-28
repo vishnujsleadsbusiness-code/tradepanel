@@ -60,14 +60,31 @@ export default function BacktestDialog({
   const [side, setSide] = useState<"all" | "long" | "short">("all");
   const [notice, setNotice] = useState<string | null>(null);
 
-  const minDate = addDays(today, -strat.days);
+  // Downloaded 1-minute history (scripts/fetch_dukascopy.py) lets a backtest go back further than Yahoo.
+  const [history, setHistory] = useState<Record<string, { from: string; to: string; days: number } | null>>({});
+  useEffect(() => {
+    fetch("/api/history", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(setHistory)
+      .catch(() => {});
+  }, []);
+  const hist = history[symbol === "GC=F" ? "XAUUSD" : symbol.replace("=X", "")] ?? null;
+  const limitFor = (s: (typeof STRATEGIES)[number]) => {
+    const yahoo = addDays(today, -s.days);
+    return hist && hist.from < yahoo ? hist.from : yahoo;
+  };
+  const minDate = limitFor(strat);
   const limitText = (s: (typeof STRATEGIES)[number]) =>
-    s.id === "smc" ? "SMC enters on 1-minute candles, which only go back about 30 days" : "ICT 5M runs on 5-minute candles, which only go back 60 days";
+    hist
+      ? `Downloaded 1-minute history starts on ${fmtDay(hist.from)}`
+      : s.id === "smc"
+        ? "SMC enters on 1-minute candles, which only go back about 30 days (run scripts/fetch_dukascopy.py for more)"
+        : "ICT 5M runs on 5-minute candles, which only go back 60 days (run scripts/fetch_dukascopy.py for more)";
   const setStrategy = (v: string) => {
     const s = STRATEGIES.find((x) => x.id === v) ?? STRATEGIES[0];
     setStrategyRaw(v);
     setNotice(null);
-    const lim = addDays(today, -s.days);
+    const lim = limitFor(s);
     if (from < lim) {
       setFrom(lim);
       setNotice(`${limitText(s)}, so From moved to ${fmtDay(lim)}.`);
@@ -225,6 +242,13 @@ export default function BacktestDialog({
                     [59, "60 days"],
                   ] as [number, string][])
                 : ([[29, "30 days"]] as [number, string][])),
+              ...(hist
+                ? ([
+                    [91, "3 months"],
+                    [182, "6 months"],
+                    [365, "1 year"],
+                  ] as [number, string][])
+                : []),
             ].map(([n, l]) => (
               <button key={l as string} onClick={() => preset(n as number)} className="rounded-full border border-slate-700 px-2.5 py-0.5 hover:bg-slate-800 hover:text-slate-200">
                 {l}
@@ -254,7 +278,7 @@ export default function BacktestDialog({
             <div className="grid h-full place-items-center text-center text-sm text-slate-500">
               <div>
                 Choose the dates and press <b className="text-slate-300">Start backtest</b>.
-                <div className="mt-1 text-[11px]">SMC can go back about 30 days (Yahoo keeps 1-minute candles that long); ICT 5M can go back 60 days.</div>
+                <div className="mt-1 text-[11px]">Recent ranges use live Yahoo candles (SMC about 30 days, ICT 5M 60 days). Older ranges use the downloaded 1-minute history{hist ? ` (on disk: ${fmtDay(hist.from)} to ${fmtDay(hist.to)})` : " (none downloaded yet)"}.</div>
               </div>
             </div>
           )}
