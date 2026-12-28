@@ -15,7 +15,11 @@
 //  3) CHoCH  within 12 candles, a candle CLOSES above that lower high: the last 5M swing high before
 //            the sweep (the highest high from it to the sweep). A wick does not count.
 //  4) ZONE   the fair value gap left by the move up from the sweep low through the CHoCH (it may form
-//            up to 2 candles after the CHoCH); no FVG -> the order block (last red candle before the move).
+//            up to 2 candles after the CHoCH) that price has NOT traded back into yet; an FVG already
+//            touched before the order is invalid. No valid FVG -> the order block (last red candle before the move).
+//  Continuation flows need a CONFIRMED swept swing: a LH counts only after price made a lower low after
+//  it (a close below the swing low before it); a HL only after a higher high. A newer pullback high/low
+//  that has not broken structure yet is not the LH/HL.
 //  5) ENTRY  limit at the top of the FVG / OB, filled when price comes back and touches it.
 //  6) EXIT   stop just below the order block (and the zone); one target at 1:3. No partials.
 //  7) Unfilled orders expire after 24 candles (2 h). One trade at a time. If, before price touches the
@@ -73,6 +77,21 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
     if (t.resultR !== undefined) daily.record(at, t.resultR);
   };
   /** Last confirmed swing before index `before`. */
+  /** A swing high is a confirmed LH once a later candle (before `upto`) closes below the swing low before it,
+   *  i.e. price made a lower low after it. Until then a newer pullback high is not structure. */
+  const lhConfirmed = (p: number, upto: number) => {
+    const pl = pivBefore(pivL, p);
+    if (pl === null) return false;
+    for (let q = p + 1; q < upto; q++) if (bars[q].c < bars[pl].l) return true;
+    return false;
+  };
+  /** A swing low is a confirmed HL once a later candle closes above the swing high before it (a higher high). */
+  const hlConfirmed = (p: number, upto: number) => {
+    const ph = pivBefore(pivH, p);
+    if (ph === null) return false;
+    for (let q = p + 1; q < upto; q++) if (bars[q].c > bars[ph].h) return true;
+    return false;
+  };
   const pivBefore = (list: number[], before: number) => {
     for (let k = list.length - 1; k >= 0; k--) if (list[k] < before) return list[k];
     return null;
@@ -168,7 +187,8 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       // Reversal: LL -> LH -> sweep of the LL -> close above the LH.
       if (prevL !== null && bars[prevL].l > loSweep.price && lh) tag = "LL";
       // Continuation: HH -> HL -> sweep of the HL -> close above the HH.
-      else if (prevL !== null && bars[prevL].l < loSweep.price && hhK) tag = "HL";
+      // The swept HL must be confirmed: price made a higher high after it.
+      else if (prevL !== null && bars[prevL].l < loSweep.price && hhK && hlConfirmed(loSweep.idx, i)) tag = "HL";
       if (tag) {
         ref = k0;
         loSweep = { ...loSweep, label: `5M swing low (${tag})` };
@@ -189,7 +209,8 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       // Reversal: HH -> HL -> sweep of the HH -> close below the HL.
       if (prevH !== null && bars[prevH].h < hiSweep.price && hl) tag = "HH";
       // Continuation: LL -> LH -> sweep of the LH -> close below the LL.
-      else if (prevH !== null && bars[prevH].h > hiSweep.price && llK) tag = "LH";
+      // The swept LH must be confirmed: price made a lower low after it.
+      else if (prevH !== null && bars[prevH].h > hiSweep.price && llK && lhConfirmed(hiSweep.idx, i)) tag = "LH";
       if (tag) {
         ref = k0;
         hiSweep = { ...hiSweep, label: `5M swing high (${tag})` };
@@ -232,8 +253,16 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
       let fvg: { lo: number; hi: number } | null = null;
       for (let m = Math.max(s.e + 2, 2); m <= i; m++) {
         const a = bars[m - 2], c = bars[m];
-        if (long && c.l > a.h) fvg = { lo: a.h, hi: c.l };
-        if (!long && c.h < a.l) fvg = { lo: c.h, hi: a.l };
+        const gap = long && c.l > a.h ? { lo: a.h, hi: c.l } : !long && c.h < a.l ? { lo: c.h, hi: a.l } : null;
+        if (!gap) continue;
+        // An FVG price has already traded back into (before the order) is used up: skip it.
+        let touched = false;
+        for (let q = m + 1; q <= i && !touched; q++) touched = long ? bars[q].l <= gap.hi : bars[q].h >= gap.lo;
+        if (touched) {
+          if (trace) trace(b.t, `${side}: FVG ${round(gap.lo, d)}-${round(gap.hi, d)} skipped, price already traded into it`);
+          continue;
+        }
+        fvg = gap;
       }
       if (!fvg && i - s.c < FVG_AFTER) continue; // the gap may still form on the next candles
       shift[side] = null;
