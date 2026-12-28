@@ -8,10 +8,12 @@ import { fmtDay, TradeSummary, TradesTable, tradesCsv, type TradeRow } from "./T
 
 type Result = { symbol: string; instrument: Instrument; tf: string; from: string; to: string; coverage: { from: string; to: string }; source: string; note: string | null; trades: TradeRow[]; lossStop?: number; rr?: number; lockedDays?: string[] };
 
-const STRATEGIES = [
+const ALL_STRATEGIES = [
   { id: "smc", label: "SMC 4H → 15M → 1M (OB/FVG · CHoCH/IFVG)", tf: "4H · 15M · 1M", days: 29 },
   { id: "ict5m", label: "ICT 5M liquidity (sweep · CHoCH · FVG/OB)", tf: "5 min", days: 59 },
 ];
+// Only ICT is offered (user choice, 2026-12-28); SMC stays in the code but is hidden.
+const STRATEGIES = ALL_STRATEGIES.filter((s) => s.id === "ict5m");
 // How far back the free candles go: SMC enters on 1-minute candles (Yahoo keeps ~30 days), ICT on 5-minute (60 days).
 //hirejr
 const addDays = (ymd: string, n: number) => {
@@ -25,7 +27,7 @@ const f = 0;
 export default function BacktestDialog({
   symbols,
   defaultSymbol,
-  defaultStrategy = "smc",
+  defaultStrategy = "ict5m",
   account,
   risk: risk0,
   lossStop: lossStop0 = 3,
@@ -281,7 +283,7 @@ export default function BacktestDialog({
             <div className="grid h-full place-items-center text-center text-sm text-slate-500">
               <div>
                 Choose the dates and press <b className="text-slate-300">Start backtest</b>.
-                <div className="mt-1 text-[11px]">Recent ranges use live Yahoo candles (SMC about 30 days, ICT 5M 60 days). Older ranges use the downloaded 1-minute history{hist ? ` (on disk: ${fmtDay(hist.from)} to ${fmtDay(hist.to)})` : " (none downloaded yet)"}.</div>
+                <div className="mt-1 text-[11px]">The last 60 days use live Yahoo candles. Older ranges use the downloaded 1-minute history{hist ? ` (on disk: ${fmtDay(hist.from)} to ${fmtDay(hist.to)})` : " (none downloaded yet)"}.</div>
               </div>
             </div>
           )}

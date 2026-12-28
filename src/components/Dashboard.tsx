@@ -30,18 +30,21 @@ type AnalyzeResp = {
 type ScanRow = { symbol: string; instrument?: Instrument; name?: string; price?: number; marketTime?: number; analysis?: DailyAnalysis | null; error?: string };
 type Settings = { strategy?: StrategyId; lossStop?: number; session: string; or: number; stop: StopRule; atrk: number; target: number; dir: Direction; account: number; risk: number; date: string };
 
-const DEFAULT_WATCH = PRESETS.map((p) => p.symbol);
+/** Pairs the user dropped: hidden even if an old browser setting still lists them. Gold only (2026-12-28). */
+const REMOVED = new Set(["EURUSD=X", "GBPUSD=X"]);
+const DEFAULT_WATCH = PRESETS.map((p) => p.symbol).filter((s) => !REMOVED.has(s));
 const DEFAULT_SYMBOL = ["GC=F"];
-/** Pairs the user dropped: hidden even if an old browser setting still lists them. */
-const REMOVED = new Set(["EURUSD=X"]);
 const DEFAULTS: Settings = { session: "", or: 15, stop: "or-mid", atrk: 1.5, target: 2, dir: "both", account: 5000, risk: 50, date: "" };
 const REFRESH_MS = 10_000;
 // Every time on the page is shown in Indian Standard Time.
 const DISPLAY_TZ = "Asia/Kolkata";
-const STRATEGIES: { id: StrategyId; label: string }[] = [
+const ALL_STRATEGIES: { id: StrategyId; label: string }[] = [
   { id: "smc", label: "SMC 4H → 15M → 1M (OB/FVG · CHoCH/IFVG · 1:3)" },
   { id: "ict5m", label: "ICT 5M liquidity (sweep · CHoCH · FVG/OB · 1:3)" },
 ];
+/** Strategies offered in the app. The user chose ICT only (2026-12-28); SMC is hidden, its code kept. */
+const SHOWN: StrategyId[] = ["ict5m"];
+const STRATEGIES = ALL_STRATEGIES.filter((s) => SHOWN.includes(s.id));
 
 const labelFor = (sym: string, scan?: ScanRow) => PRESETS.find((p) => p.symbol === sym)?.label ?? scan?.instrument?.label ?? sym;
 
@@ -106,7 +109,7 @@ export default function Dashboard() {
   const [settings, setSettings] = useStored<Settings>("tw.settings", DEFAULTS);
   const [symbol, setSymbol] = useStored<string[]>("tw.symbol", DEFAULT_SYMBOL);
   const sym = symbol[0] && !REMOVED.has(symbol[0]) ? symbol[0] : DEFAULT_SYMBOL[0];
-  const strategy: StrategyId = settings.strategy === "ict5m" ? "ict5m" : "smc";
+  const strategy: StrategyId = settings.strategy && SHOWN.includes(settings.strategy) ? settings.strategy : SHOWN[0];
   const ict = strategy === "ict5m";
   const lossStop = settings.lossStop ?? 3; // stop trading for the day after N losing trades (0 = off)
   const ready = useHydrated();
@@ -254,7 +257,7 @@ export default function Dashboard() {
       return;
     }
     if (REMOVED.has(s)) {
-      setAddErr("EUR/USD was removed from this app.");
+      setAddErr(`${labelFor(s)} was removed from this app (gold only).`);
       return;
     }
     setAddErr(null);
