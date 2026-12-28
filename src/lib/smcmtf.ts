@@ -16,7 +16,7 @@
 //                cancelled when its session ends, after 60 minutes, or if price runs to the target first.
 //                One trade at a time.
 import { DailyStop } from "./dailystop";
-import { nyAfterLondon, sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
+import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
 import { sizeIt } from "./strategy";
 import type { Bar, Instrument, Params, Plan } from "./types";
 import { dailyStopMessage, type DailyStopInfo, type SetupState, type SmcSetup, type SmcTrade, type TradeStatus, type ZoneKind } from "./smcsetup";
@@ -128,7 +128,6 @@ export type MtfSim = {
   lockedDays: string[];
   daily: DailyStopInfo;
   used: string[]; // sessions that already had their trade
-  dayDone: string[]; // New York sessions skipped because London hit its target that day
 };
 
 /** rr: the reward-to-risk of the single target (live 1:3; the backtest can pick 1:1 to 1:5). */
@@ -149,7 +148,6 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
   let swL: { price: number; idx: number } | null = null;
   const fvgs: Fvg1[] = [];
   const used = new Set<string>(); // one filled trade per session
-  const dayDone = new Set<string>();
 
   const finish = (t: SmcTrade, status: TradeStatus, at: number, price?: number, note?: string) => {
     t.status = status;
@@ -158,12 +156,6 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
     if (note) t.note = note;
     t.resultR = status === "stopped" ? -1 : status === "target" ? rr : undefined;
     open = null;
-    // A London win ends the day: that day's New York session takes no trade.
-    const ny = status === "target" ? nyAfterLondon(t.session) : null;
-    if (ny && !used.has(ny)) {
-      used.add(ny);
-      dayDone.add(ny);
-    }
     if (t.resultR !== undefined) daily.record(at, t.resultR);
   };
 
@@ -311,7 +303,7 @@ export function simulateSmcMtf(b4: Bar[], b15: Bar[], b1: Bar[], inst: Instrumen
     }
   }
   const lastT = b1.length ? b1[b1.length - 1].t : 0;
-  return { trades, watch, armed, t4, t15, lastBreak, lockedDays: [...daily.locked], daily: { max: daily.max, run: daily.runOn(lastT), locked: daily.isLocked(lastT) }, used: [...used], dayDone: [...dayDone] };
+  return { trades, watch, armed, t4, t15, lastBreak, lockedDays: [...daily.locked], daily: { max: daily.max, run: daily.runOn(lastT), locked: daily.isLocked(lastT) }, used: [...used] };
 }
 
 const TREND_TXT = (t: Trend) => (t === 1 ? "bullish" : t === -1 ? "bearish" : "none");
@@ -336,10 +328,7 @@ export function smcMtfSetup(b4: Bar[], b15: Bar[], b1: Bar[], lastPrice: number,
 
   if (!live && sim.daily.locked) return { ...base, badge: "daily stop", message: dailyStopMessage(sim.daily.max) };
   const slotNow = sessionSlot(now);
-  if (!live && !recent && slotNow && sim.used.includes(slotNow.key)) {
-    const won = sim.dayDone.includes(slotNow.key);
-    return { ...base, badge: won ? "London won · day done" : `${slotNow.name} done`, message: sessionDoneMessage(now, won)! };
-  }
+  if (!live && !recent && slotNow && sim.used.includes(slotNow.key)) return { ...base, badge: `${slotNow.name} done`, message: sessionDoneMessage(now)! };
   const t = live ?? (sim.watch ? undefined : recent);
   if (!t) {
     const trendTxt = `4H ${htf.h4} · 15M ${htf.m15}`;
