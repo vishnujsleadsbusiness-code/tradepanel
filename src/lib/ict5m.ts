@@ -1,15 +1,10 @@
 // ICT 5-minute liquidity strategy, simulated candle by candle. 5M chart only.
 //
-//  Three flows each way (the sweep label says which: "5M swing high (HH)" etc.):
+//  Two flows each way (the sweep label says which: "5M swing high (HH)" etc.):
 //   SELL reversal:     HH -> HL -> sweep of the HH -> close below the latest HL -> FVG touch -> SELL
 //   SELL continuation: LL -> LH -> sweep of the LH -> close below the latest LL -> FVG touch -> SELL
 //   BUY reversal:      LL -> LH -> sweep of the LL -> close above the latest LH -> FVG touch -> BUY
 //   BUY continuation:  HH -> HL -> sweep of the HL -> close above the latest HH -> FVG touch -> BUY
-//   SELL inside swing: HH -> HL -> new swing high below the HH (inside the range) -> sweep of it -> close
-//                      below the HL -> FVG touch -> SELL   (label "(IH)")
-//   BUY inside swing:  LL -> LH -> new swing low above the LL (inside the range) -> sweep of it -> close
-//                      above the LH -> FVG touch -> BUY    (label "(IL)")
-//  Inside-swing flows need the structure intact: no close beyond the HL (LH) between the swing and the sweep.
 //  Written for the BUY side below; SELL is the mirror image.
 //  1) TREND  the market is falling into the setup: the swept swing low is a LOWER LOW (below the swing
 //            low before it) and the last swing high before the sweep a LOWER HIGH (below the swing high
@@ -203,22 +198,8 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
         tag = "HL";
         ref = legHigh(loSweep.idx + 1);
       }
-      // Inside swing: LL (lower than the swing low before it) -> LH (the highest high between the LL and the
-      // swept swing, below the swing high before the LL) -> swing low above the LL -> sweep -> close above the LH.
-      // No close above the LH yet between the swing and the sweep (downtrend still intact).
-      else if (prevL !== null && bars[prevL].l < loSweep.price && loSweep.idx - prevL > 1) {
-        const pl2 = pivBefore(pivL, prevL), ph0 = pivBefore(pivH, prevL);
-        let lhI = prevL + 1;
-        for (let q = prevL + 1; q < loSweep.idx; q++) if (bars[q].h > bars[lhI].h) lhI = q;
-        let intact = true;
-        for (let q = loSweep.idx + 1; q < i; q++) if (bars[q].c > bars[lhI].h) intact = false;
-        if (pl2 !== null && bars[pl2].l > bars[prevL].l && ph0 !== null && bars[ph0].h > bars[lhI].h && intact) {
-          tag = "IL";
-          ref = lhI;
-        }
-      }
       if (tag) loSweep = { ...loSweep, label: `5M swing low (${tag})` };
-      if (trace) trace(b.t, ref !== null ? `BUY watch: needs a close above ${bars[ref].h}` : `BUY sweep rejected: no flow matched (LL reversal, HL continuation or inside swing low) | swept ${loSweep.price} @${loSweep.idx} vs swing low before it ${prevL === null ? "-" : bars[prevL].l + " @" + prevL} | last swing high ${k0 === null ? "-" : bars[k0].h + " @" + k0} vs the one before ${prev === null ? "-" : bars[prev].h + " @" + prev} | HL confirmed: ${hlConfirmed(loSweep.idx, i)} | i=${i}`);
+      if (trace) trace(b.t, ref !== null ? `BUY watch: needs a close above ${bars[ref].h}` : `BUY sweep rejected: neither flow matched (LL+LH reversal or HL+HH continuation) | swept ${loSweep.price} @${loSweep.idx} vs swing low before it ${prevL === null ? "-" : bars[prevL].l + " @" + prevL} | last swing high ${k0 === null ? "-" : bars[k0].h + " @" + k0} vs the one before ${prev === null ? "-" : bars[prev].h + " @" + prev} | HL confirmed: ${hlConfirmed(loSweep.idx, i)} | i=${i}`);
       if (ref !== null) watch.long = { side: "long", sweep: { label: loSweep.label, price: loSweep.price, t: b.t, extreme: loPick!.ext }, idx: i, ref: { price: bars[ref].h, idx: ref }, key: slot.key };
     }
     if (canTrade && hiSweep) {
@@ -242,22 +223,8 @@ export function simulateIct(bars: Bar[], inst: Instrument, step: number, lossSto
         tag = "LH";
         ref = legLow(hiSweep.idx + 1);
       }
-      // Inside swing: HH (higher than the swing high before it) -> HL (the lowest low between the HH and the
-      // swept swing, above the swing low before the HH) -> swing high below the HH -> sweep -> close below the HL.
-      // No close below the HL yet between the swing and the sweep (uptrend still intact).
-      else if (prevH !== null && bars[prevH].h > hiSweep.price && hiSweep.idx - prevH > 1) {
-        const ph2 = pivBefore(pivH, prevH), pl0 = pivBefore(pivL, prevH);
-        let hlI = prevH + 1;
-        for (let q = prevH + 1; q < hiSweep.idx; q++) if (bars[q].l < bars[hlI].l) hlI = q;
-        let intact = true;
-        for (let q = hiSweep.idx + 1; q < i; q++) if (bars[q].c < bars[hlI].l) intact = false;
-        if (ph2 !== null && bars[ph2].h < bars[prevH].h && pl0 !== null && bars[pl0].l < bars[hlI].l && intact) {
-          tag = "IH";
-          ref = hlI;
-        }
-      }
       if (tag) hiSweep = { ...hiSweep, label: `5M swing high (${tag})` };
-      if (trace) trace(b.t, ref !== null ? `SELL watch: needs a close below ${bars[ref].l}` : `SELL sweep rejected: no flow matched (HH reversal, LH continuation or inside swing high) | swept ${hiSweep.price} @${hiSweep.idx} vs swing high before it ${prevH === null ? "-" : bars[prevH].h + " @" + prevH} | last swing low ${k0 === null ? "-" : bars[k0].l + " @" + k0} vs the one before ${prev === null ? "-" : bars[prev].l + " @" + prev} | LH confirmed: ${lhConfirmed(hiSweep.idx, i)} | i=${i}`);
+      if (trace) trace(b.t, ref !== null ? `SELL watch: needs a close below ${bars[ref].l}` : `SELL sweep rejected: neither flow matched (HH+HL reversal or LH+LL continuation) | swept ${hiSweep.price} @${hiSweep.idx} vs swing high before it ${prevH === null ? "-" : bars[prevH].h + " @" + prevH} | last swing low ${k0 === null ? "-" : bars[k0].l + " @" + k0} vs the one before ${prev === null ? "-" : bars[prev].l + " @" + prev} | LH confirmed: ${lhConfirmed(hiSweep.idx, i)} | i=${i}`);
       if (ref !== null) watch.short = { side: "short", sweep: { label: hiSweep.label, price: hiSweep.price, t: b.t, extreme: hiPick!.ext }, idx: i, ref: { price: bars[ref].l, idx: ref }, key: slot.key };
     }
 
