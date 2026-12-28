@@ -455,7 +455,7 @@ export default function Dashboard() {
                 <b className="text-slate-300">MSS</b>: within 1 hour, a 5M close beyond the last swing (above it for buys, below for sells).
               </li>
               <li>
-                <b className="text-slate-300">Entry</b>: limit at the FVG of that move (or its order block), first touch.
+                <b className="text-slate-300">Entry</b>: limit at the edge of the FVG of that move (or its order block), first touch.
               </li>
               <li>
                 <b className="text-slate-300">Stop</b> just beyond the order block; <b className="text-slate-300">target 1:3</b>. No partials. Unfilled after 2 h = expired.
@@ -477,10 +477,10 @@ export default function Dashboard() {
                 <b className="text-slate-300">Retest</b>: price comes back into a 15M OB/FVG. Switch to the 1M chart (60 min to confirm).
               </li>
               <li>
-                <b className="text-slate-300">Confirmation 1</b>: 1M CHoCH, then a limit at the 1M FVG (or OB) of that move.
+                <b className="text-slate-300">Confirmation 1</b>: 1M CHoCH, then a limit at the edge of the 1M FVG (or OB) of that move.
               </li>
               <li>
-                <b className="text-slate-300">Confirmation 2</b>: a 1M FVG against you is closed through (IFVG), then a limit at the IFVG when price retraces.
+                <b className="text-slate-300">Confirmation 2</b>: a 1M FVG against you is closed through (IFVG), then a limit at the IFVG edge when price retraces.
               </li>
               <li>
                 <b className="text-slate-300">Stop</b> beyond the 1M swing low/high of the retest; <b className="text-slate-300">target 1:3</b>. Unfilled after 60 min = expired.
