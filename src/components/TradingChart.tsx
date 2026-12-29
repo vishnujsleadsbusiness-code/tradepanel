@@ -55,7 +55,7 @@ type Vis = { all: boolean; smc: boolean; ma: boolean; orb: boolean };
 type Series = { key: string; bars: Bar[]; source: string; note: string | null };
 type Api = { chart: IChartApi; candle: ISeriesApi<"Candlestick"> };
 
-const IND_DEFAULT: Ind = { killzones: true, structure: true, orderBlocks: true, fvg: true, levels: true, swing: 5, ma: false, orb: true };
+const IND_DEFAULT: Ind = { killzones: true, structure: true, orderBlocks: true, fvg: false, levels: false, swing: 5, ma: false, orb: true };
 const VIS_DEFAULT: Vis = { all: true, smc: true, ma: true, orb: true };
 const SMC_PARTS: [SmcPart, string][] = [
   ["killzones", "Killzones"],
@@ -203,7 +203,7 @@ export default function TradingChart({ symbol, title, decimals: d, pip, tz, stre
   const [tfArr, setTfArr] = useStored<string[]>("tw.tf", TF_DEFAULT);
   const tf = tfById(tfArr[0]);
   const step = tf.sec;
-  const [ind, setInd] = useStored<Ind>("tw.ind", IND_DEFAULT);
+  const [ind, setInd] = useStored<Ind>("tw.ind2", IND_DEFAULT);
   const [drawings, setDrawings] = useStored<Drawing[]>(`tw.draw.${symbol}`, NO_DRAWINGS);
   const [vis, setVis] = useStored<Vis>("tw.vis", VIS_DEFAULT);
   const [smcStored, setSmcStored] = useStored<SmcOptions>("tw.smc", SMC_DEFAULTS);

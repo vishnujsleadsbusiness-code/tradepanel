@@ -23,7 +23,7 @@ export type KzDef = { id: string; name: string; on: boolean; from: string; to: s
 export type SmcOptions = {
   tz: string; // timezone the killzone times are written in
   kz: KzDef[];
-  kzDays: number;
+  kzFrom: string; // first IST date that gets session boxes (YYYY-MM-DD)
   kzLabels: boolean;
   kzOpacity: number; // 0-100
   ob: { bull: boolean; bear: boolean; count: number; broken: boolean; labels: boolean; bullColor: string; bearColor: string; opacity: number };
@@ -43,7 +43,7 @@ export const SMC_DEFAULTS: SmcOptions = {
     { id: "london", name: "London", on: true, from: "13:30", to: "16:30", color: "#ef4444" },
     { id: "ny", name: "New York", on: true, from: "18:30", to: "21:30", color: "#22c55e" },
   ],
-  kzDays: 6,
+  kzFrom: "2026-01-01",
   kzLabels: true,
   kzOpacity: 9,
   ob: { bull: true, bear: true, count: 3, broken: false, labels: true, bullColor: "#10b981", bearColor: "#f43f5e", opacity: 18 },
@@ -92,7 +92,7 @@ function killzones(bars: Bar[], step: number, o: SmcOptions): OBox[] {
   if (step >= 86400 || !bars.length) return [];
   const zones = o.kz.filter((k) => k.on).map((k) => ({ ...k, f: toMin(k.from), t: toMin(k.to) }));
   if (!zones.length) return [];
-  const since = bars[bars.length - 1].t - Math.max(1, o.kzDays) * 86400;
+  const since = /^\d{4}-\d{2}-\d{2}$/.test(o.kzFrom) ? Date.parse(`${o.kzFrom}T00:00:00+05:30`) / 1000 : 0;
   const fillA = o.kzOpacity / 100, strokeA = Math.min(1, 0.25 + fillA * 3);
   const out: OBox[] = [];
   let cur: { id: string; name: string; color: string; t1: number; t2: number; hi: number; lo: number } | null = null;

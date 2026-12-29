@@ -126,9 +126,16 @@ export default function SmcSettingsDialog({
                   ))}
                 </div>
                 <p className="text-[11px] text-slate-500">A window whose end is before its start runs past midnight (e.g. 20:00 → 00:00).</p>
-                <Row label="Days of killzones to show">
-                  <NumIn value={o.kzDays} min={1} max={30} onChange={(v) => setO((p) => ({ ...p, kzDays: v }))} />
+                <Row label="Show session boxes from">
+                  <input
+                    type="date"
+                    value={o.kzFrom}
+                    min="2025-01-01"
+                    onChange={(e) => e.target.value && setO((p) => ({ ...p, kzFrom: e.target.value }))}
+                    className="h-7 rounded border border-slate-700 bg-slate-900 px-1.5 text-xs text-slate-200 [color-scheme:dark]"
+                  />
                 </Row>
+                <p className="text-[11px] text-slate-500">Boxes appear only where the chart has candles: about 10 days on 5m, 60 days on 15m, 1 year on 1H.</p>
               </Section>
 
               <Section title="Order blocks" on={f.orderBlocks} onToggle={(v) => flag("orderBlocks", v)}>

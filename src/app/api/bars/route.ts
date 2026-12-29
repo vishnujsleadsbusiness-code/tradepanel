@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   try {
     const r = await loadChartBars(symbol, instrumentFor(symbol), sp.get("tf") || "15m");
     return Response.json(
-      { symbol, tf: r.tf.id, step: r.tf.sec, source: r.source, basis: r.basis, note: r.note, bars: r.bars.slice(-3000) },
+      { symbol, tf: r.tf.id, step: r.tf.sec, source: r.source, basis: r.basis, note: r.note, bars: r.bars.slice(-7000) },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (e) {
