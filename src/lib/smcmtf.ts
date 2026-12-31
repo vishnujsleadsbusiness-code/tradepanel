@@ -3,7 +3,7 @@
 //  1) 4H TREND   direction of the last 4H break of structure. Bullish -> BUY trades only, bearish -> SELL only.
 //  2) 15M TREND  must agree with the 4H trend.
 //  3) 15M ZONES  order blocks (born at each 15M break) and fair value gaps in that direction.
-//  4) RETEST     price comes back into a 15M zone (first touch) inside the Asia or New York session.
+//  4) RETEST     price comes back into a 15M zone (first touch) inside the London or New York session.
 //                From here on the 1-minute chart decides.
 //  5) CONFIRM    whichever comes first, within 60 minutes of the retest:
 //                a) 1M CHoCH: a 1M close beyond the last 1M swing (above it for buys). Entry: limit at the
@@ -12,7 +12,7 @@
 //                   so it flips to support/resistance. Entry: limit at its edge when price retraces into it.
 //  6) EXIT       stop beyond the 1M swing low (buys) / high (sells) of the retest; one target at 1:3.
 //  7) SESSIONS   the retest, the confirmation and the fill must all happen inside one session (sessions.ts).
-//                At most one trade per session: one Asia, one New York, so two a day. An unfilled order is
+//                At most one trade per session: one London, one New York, so two a day. An unfilled order is
 //                cancelled when its session ends, after 60 minutes, or if price runs to the target first.
 //                One trade at a time.
 import { DailyStop, DEFAULT_LOSS_STOP } from "./dailystop";

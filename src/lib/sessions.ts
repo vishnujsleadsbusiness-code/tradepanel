@@ -1,8 +1,8 @@
 // Trading sessions, fixed in India time (IST, user's choice). Both strategies trade only inside a
 // session, at most one trade per session, so at most two a day. Monday to Friday (IST date).
-// No trading in London (user, 2026-12-28; London lost in both 2025 and 2026). The chart may still draw it.
+// Trading sessions: London and New York (user, 2026-12-31; Asia was traded until then). The chart still draws Asia.
 //
-//  Asia      06:30 – 09:30 IST
+//  London    13:30 – 16:30 IST
 //  New York  18:30 – 21:30 IST   (one New York session, no AM/PM split)
 //
 // Outside these windows nothing new happens: no sweep, no CHoCH, no fill.
@@ -16,7 +16,7 @@ export type SessionSlot = { name: SessionName; key: string };
 
 /** The trading sessions in IST minutes from midnight: [name, open, close). */
 export const SESSIONS_IST: [SessionName, number, number][] = [
-  ["Asia", 6 * 60 + 30, 9 * 60 + 30],
+  ["London", 13 * 60 + 30, 16 * 60 + 30],
   ["New York", 18 * 60 + 30, 21 * 60 + 30],
 ];
 
@@ -32,7 +32,7 @@ export function sessionSlot(t: number): SessionSlot | null {
 export const sessionAt = (t: number): SessionName | null => sessionSlot(t)?.name ?? null;
 export const inSession = (t: number) => sessionSlot(t) !== null;
 
-/** Human text for the date of t, e.g. "Asia 06:30–09:30 · New York 18:30–21:30 IST". */
+/** Human text for the date of t, e.g. "London 13:30–16:30 · New York 18:30–21:30 IST". */
 export function sessionHours(t: number, tz: string, city: string): string {
   const hm = (m: number) => {
     const x = ((m % 1440) + 1440) % 1440;
@@ -46,5 +46,5 @@ export function sessionHours(t: number, tz: string, city: string): string {
 export function sessionDoneMessage(now: number): string | null {
   const s = sessionSlot(now);
   if (!s) return null;
-  return `The ${s.name} trade is already taken (one trade per session). Next chance: ${s.name === "Asia" ? "the New York session" : "Asia tomorrow"}.`;
+  return `The ${s.name} trade is already taken (one trade per session). Next chance: ${s.name === "London" ? "the New York session" : "London tomorrow"}.`;
 }

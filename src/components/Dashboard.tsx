@@ -697,7 +697,7 @@ const STATE_BADGE: Record<SetupState, { tone: "green" | "red" | "amber" | "blue"
 function SessionRule({ hours }: { hours?: string }) {
   return (
     <li>
-      <b className="text-slate-300">Sessions</b>: every step, from the setup to the fill, must happen inside one session. At most one trade in Asia and one in New York (2 a day); no trades in London ({hours ?? "Asia 06:30–09:30 · New York 18:30–21:30 IST"}).
+      <b className="text-slate-300">Sessions</b>: every step, from the setup to the fill, must happen inside one session. At most one trade in London and one in New York (2 a day); no trades in Asia ({hours ?? "London 13:30–16:30 · New York 18:30–21:30 IST"}).
     </li>
   );
 }
@@ -956,7 +956,7 @@ function SetupsTable({ nowMs, strategy, lossStop, sym, target, account, risk, da
             <TradesTable rows={rows} d={d} tz={tz} inst={inst} day={day} />
           )}
           <p className="mt-2 text-[11px] text-slate-500">
-            Simulated on {fresh.tf} candles: a limit fills when a candle touches the entry; if a candle touches entry and stop together it counts as a loss. Result: −1R at the stop, +3R at the target. Entries only in the Asia and New York sessions (no London). Spreads and slippage are not included. Times in IST.
+            Simulated on {fresh.tf} candles: a limit fills when a candle touches the entry; if a candle touches entry and stop together it counts as a loss. Result: −1R at the stop, +3R at the target. Entries only in the London and New York sessions (no Asia). Spreads and slippage are not included. Times in IST.
           </p>
         </>
       )}

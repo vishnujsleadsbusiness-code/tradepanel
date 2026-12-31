@@ -34,7 +34,7 @@
 //     zone, an opposite CHoCH forms (BUY: a 5M close below a swing low made after the buy CHoCH;
 //     SELL: a close above a swing high made after the sell CHoCH), the order is cancelled.
 //  8) Sessions: the sweep, the CHoCH and the fill must all happen inside one session (sessions.ts).
-//     At most one trade per session: one Asia, one New York, so two a day (no London trades).
+//     At most one trade per session: one London, one New York, so two a day (no Asia trades).
 //     An unfilled order is cancelled when its session ends.
 import { DailyStop, DEFAULT_LOSS_STOP } from "./dailystop";
 import { sessionAt, sessionDoneMessage, sessionHours, sessionSlot } from "./sessions";
